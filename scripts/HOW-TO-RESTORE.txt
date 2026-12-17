@@ -1,0 +1,110 @@
+================================================================================
+KUROTV DESKTOP (KUROTV_D) - CLOUDFLARE R2 SECURE BACKUP & RESTORE GUIDE
+================================================================================
+Applicazione: KuroTV Desktop (Windows & Linux - Rust + Tauri v2)
+Storage: Cloudflare R2 (Bucket dedicato backup o bucket privato kuro-tv)
+Cartella Remota: desktop/secure-backups/
+
+Questo file di testo è conservato IN CHIARO sullo storage R2 come prontuario
+e guida di riferimento rapido per il ripristino delle chiavi di firma OTA
+Minisign Tauri v2, eventuali certificati Windows e variabili d'ambiente.
+
+PRINCIPI DI SICUREZZA & ZERO-KNOWLEDGE:
+1. Questo file NON contiene password, chiavi private o token segreti.
+2. Tutti i file sensibili presenti in desktop/secure-backups/ (.enc) sono
+   cifrati lato client con standard AES-256-CBC (OpenSSL PBKDF2, 100.000
+   iterazioni) protetti dalla tua Passphrase Master.
+3. Il Cloudflare Worker "kuro-tv" rifiuta tassativamente con HTTP 403 Forbidden
+   qualsiasi richiesta pubblica contenente "secure-backups" (inclusi
+   desktop/secure-backups/*, mobile/secure-backups/* e secure-backups/*).
+   L'accesso a questa cartella è riservato unicamente al titolare del bucket
+   tramite credenziali autorizzate (Wrangler CLI, AWS CLI S3 API o Dashboard).
+
+================================================================================
+1. MAPPA DEI FILE DI BACKUP DISPONIBILI SU R2 (desktop/secure-backups/)
+================================================================================
+- desktop/secure-backups/HOW-TO-RESTORE.txt
+    Questa guida di ripristino in formato testo semplice.
+
+- desktop/secure-backups/kurotv-desktop.key.enc
+    Copia cifrata (AES-256) della chiave privata Minisign per la firma degli
+    aggiornamenti OTA Tauri v2 (tauri-plugin-updater).
+
+- desktop/secure-backups/signing-credentials.txt.enc
+    Copia cifrata delle credenziali di firma (Public Key Minisign, Password
+    chiave privata, dettagli eventuale certificato Windows Authenticode).
+
+- desktop/secure-backups/.env.enc
+    Copia cifrata dei file di ambiente (.env e .env.local).
+
+- desktop/secure-backups/kurotv-desktop-secrets-backup-latest.tar.gz.enc
+    Archivio bundle completo cifrato contenente tutti i componenti sopra
+    elencati (inclusi eventuali certificati .pfx/.p12 in credentials/).
+
+================================================================================
+2. COMANDI DI DOWNLOAD DA CLOUDFLARE R2
+================================================================================
+Sostituire <BUCKET> con il nome del bucket backup (es. kurotv-backups o kuro-tv).
+
+Opzione A - Con Cloudflare Wrangler (consigliata nel workspace KuroTV_D):
+------------------------------------------------------------------------
+# 1. Scaricare la guida in chiaro:
+npm --prefix workers/kuro-tv exec -- wrangler r2 object get "<BUCKET>/desktop/secure-backups/HOW-TO-RESTORE.txt" --file=HOW-TO-RESTORE.txt --remote
+
+# 2. Scaricare il bundle completo cifrato:
+npm --prefix workers/kuro-tv exec -- wrangler r2 object get "<BUCKET>/desktop/secure-backups/kurotv-desktop-secrets-backup-latest.tar.gz.enc" --file=kurotv-desktop-backup.tar.gz.enc --remote
+
+# 3. Scaricare la sola chiave privata Minisign cifrata:
+npm --prefix workers/kuro-tv exec -- wrangler r2 object get "<BUCKET>/desktop/secure-backups/kurotv-desktop.key.enc" --file=kurotv-desktop.key.enc --remote
+
+# 4. Scaricare le sole credenziali di firma cifrate:
+npm --prefix workers/kuro-tv exec -- wrangler r2 object get "<BUCKET>/desktop/secure-backups/signing-credentials.txt.enc" --file=signing-credentials.txt.enc --remote
+
+# 5. Scaricare il file .env cifrato:
+npm --prefix workers/kuro-tv exec -- wrangler r2 object get "<BUCKET>/desktop/secure-backups/.env.enc" --file=env.enc --remote
+
+Opzione B - Con AWS CLI / S3 API:
+---------------------------------
+export AWS_ACCESS_KEY_ID="<R2_ACCESS_KEY_ID>"
+export AWS_SECRET_ACCESS_KEY="<R2_SECRET_ACCESS_KEY>"
+export R2_ENDPOINT="https://<R2_ACCOUNT_ID>.r2.cloudflarestorage.com"
+
+aws s3 cp "s3://<BUCKET>/desktop/secure-backups/kurotv-desktop-secrets-backup-latest.tar.gz.enc" ./kurotv-desktop-backup.tar.gz.enc --endpoint-url "$R2_ENDPOINT"
+aws s3 cp "s3://<BUCKET>/desktop/secure-backups/kurotv-desktop.key.enc" ./kurotv-desktop.key.enc --endpoint-url "$R2_ENDPOINT"
+aws s3 cp "s3://<BUCKET>/desktop/secure-backups/signing-credentials.txt.enc" ./signing-credentials.txt.enc --endpoint-url "$R2_ENDPOINT"
+
+================================================================================
+3. COMANDI DI DECRITTAZIONE E RIPRISTINO (AES-256-CBC)
+================================================================================
+A) Ripristino Completo dell'Intero Progetto (Bundle):
+----------------------------------------------------
+openssl enc -d -aes-256-cbc -pbkdf2 -iter 100000 -in kurotv-desktop-backup.tar.gz.enc | tar -xz
+
+B) Ripristino della Sola Chiave Privata Minisign Tauri:
+------------------------------------------------------
+mkdir -p credentials
+openssl enc -d -aes-256-cbc -pbkdf2 -iter 100000 \
+  -in kurotv-desktop.key.enc \
+  -out credentials/kurotv-desktop.key
+chmod 600 credentials/kurotv-desktop.key
+
+C) Visualizzazione Rapida delle Credenziali di Firma:
+-----------------------------------------------------
+openssl enc -d -aes-256-cbc -pbkdf2 -iter 100000 -in signing-credentials.txt.enc
+
+D) Ripristino del File di Configurazione (.env.local):
+------------------------------------------------------
+openssl enc -d -aes-256-cbc -pbkdf2 -iter 100000 -in env.enc -out .env.local
+chmod 600 .env.local
+
+================================================================================
+4. COME ESEGUIRE UN NUOVO BACKUP
+================================================================================
+Dalla root del repository KuroTV_D:
+  ./scripts/backup-secrets-r2.sh
+
+Opzioni disponibili:
+  ./scripts/backup-secrets-r2.sh --dry-run
+  ./scripts/backup-secrets-r2.sh --passphrase "TuaPassphraseSicura"
+  ./scripts/backup-secrets-r2.sh --bucket "nome-bucket-personalizzato"
+================================================================================

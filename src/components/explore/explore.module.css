@@ -1,0 +1,242 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-height: 100%;
+  padding-bottom: 24px;
+}
+
+.appBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--kuro-border);
+}
+
+.leftGroup {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.circleBtn {
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  border: 1px solid var(--kuro-border);
+  background: var(--kuro-card);
+  color: var(--kuro-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.circleBtn:hover,
+.circleBtn:focus-visible {
+  border-color: var(--kuro-primary);
+}
+
+.titleBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 900;
+  letter-spacing: 0.7px;
+  color: var(--kuro-text);
+}
+
+.weekLabel {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--kuro-text-muted);
+  letter-spacing: 0.5px;
+}
+
+.dayStrip {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
+.dayPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1px solid var(--kuro-border);
+  background: var(--kuro-card);
+  color: var(--kuro-text-secondary);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.dayPill:hover,
+.dayPill:focus-visible {
+  border-color: var(--kuro-primary);
+  color: var(--kuro-text);
+}
+
+.dayCount {
+  font-size: 10px;
+  opacity: 0.85;
+}
+
+.heroCard {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 16px;
+  border-radius: 14px;
+  border: 1px solid var(--kuro-border);
+  background: var(--kuro-surface);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.16s ease;
+}
+
+.heroCard:hover {
+  border-color: var(--kuro-primary);
+}
+
+.heroPoster {
+  width: 92px;
+  height: 132px;
+  border-radius: 8px;
+  object-fit: cover;
+  background: var(--kuro-card);
+  flex-shrink: 0;
+}
+
+.heroInfo {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.heroBadge {
+  align-self: flex-start;
+  padding: 3px 9px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.5px;
+}
+
+.heroTitle {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 900;
+  color: var(--kuro-text);
+  text-transform: uppercase;
+}
+
+.heroMeta {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--kuro-text-secondary);
+}
+
+.timelineList {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 12px;
+}
+
+.rowCard {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--kuro-border);
+  background: var(--kuro-surface);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+
+.rowCard:hover,
+.rowCard:focus-visible {
+  border-color: var(--kuro-primary);
+  transform: translateY(-1px);
+}
+
+.rowPoster {
+  width: 56px;
+  height: 80px;
+  border-radius: 7px;
+  object-fit: cover;
+  background: var(--kuro-card);
+  flex-shrink: 0;
+}
+
+.rowBody {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.rowTitle {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--kuro-text);
+  text-transform: uppercase;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rowSub {
+  font-size: 11px;
+  color: var(--kuro-text-muted);
+}
+
+.statusPill {
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.4px;
+  flex-shrink: 0;
+}
+
+.emptyBox {
+  padding: 40px 20px;
+  border-radius: 12px;
+  border: 1px dashed var(--kuro-border);
+  background: var(--kuro-surface);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+  color: var(--kuro-text-muted);
+}
+
+.sectionHeading {
+  margin: 6px 0 0;
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.6px;
+  color: var(--kuro-text-secondary);
+}

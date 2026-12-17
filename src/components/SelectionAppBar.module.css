@@ -1,0 +1,100 @@
+.appBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--kuro-border);
+}
+
+.leftGroup {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 900;
+  letter-spacing: 0.8px;
+  color: var(--kuro-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.countBadge {
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+}
+
+.actionsRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.circleBtn {
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  border: 1px solid var(--kuro-border);
+  background: var(--kuro-card);
+  color: var(--kuro-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.circleBtn:hover,
+.circleBtn:focus-visible {
+  border-color: var(--kuro-primary);
+}
+
+.dangerCircleBtn {
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  border: 1px solid var(--kuro-error);
+  background: rgba(239, 68, 68, 0.15);
+  color: var(--kuro-error);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.16s ease;
+}
+
+.dangerCircleBtn:hover,
+.dangerCircleBtn:focus-visible {
+  background: rgba(239, 68, 68, 0.28);
+}
+
+.actionPill {
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--kuro-error);
+  background: rgba(239, 68, 68, 0.15);
+  color: var(--kuro-error);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  cursor: pointer;
+}
+
+.actionPill:hover,
+.actionPill:focus-visible {
+  background: rgba(239, 68, 68, 0.28);
+}

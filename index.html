@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="it" data-theme-mode="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <title>KUROTV DESKTOP</title>
+    <script>
+      (function () {
+        try {
+          var mode = localStorage.getItem('kuro.theme.mode');
+          var family = localStorage.getItem('kuro.theme.family') || 'oled';
+          if (family === 'pikachu') mode = localStorage.getItem('kuro.theme.pikachuMode') || mode || 'dark';
+          if (family === 'orchid') mode = localStorage.getItem('kuro.theme.orchidMode') || mode || 'dark';
+          if (family === 'rainbow') mode = localStorage.getItem('kuro.theme.rainbowMode') || mode || 'dark';
+          var resolvedMode = mode === 'light' ? 'light' : 'dark';
+          document.documentElement.setAttribute('data-theme-mode', resolvedMode);
+          document.documentElement.setAttribute('data-theme-family', family);
+          var meta = document.querySelector('meta[name="color-scheme"]');
+          if (meta) meta.setAttribute('content', resolvedMode);
+          document.documentElement.style.backgroundColor = resolvedMode === 'light' ? '#FFFFFF' : '#000000';
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

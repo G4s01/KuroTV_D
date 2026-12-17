@@ -1,0 +1,142 @@
+.container {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.disabled {
+  opacity: 0.6;
+}
+
+.touchArea {
+  position: relative;
+  height: 44px;
+  display: flex;
+  align-items: center;
+}
+
+.nativeRange {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+  z-index: 3;
+}
+
+.nativeRange:disabled {
+  cursor: not-allowed;
+}
+
+.trackBackground {
+  position: relative;
+  width: 100%;
+  height: 8px;
+  border-radius: 4px;
+  border: 1px solid var(--kuro-border);
+  background-color: var(--kuro-card);
+  pointer-events: none;
+}
+
+.trackActiveFill {
+  height: 100%;
+  border-radius: 4px;
+  transition: width 0.12s ease;
+}
+
+.tickDot {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.thumb {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid #ffffff;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+  z-index: 2;
+  transition: left 0.12s ease;
+}
+
+.touchArea:has(.nativeRange:focus-visible) .thumb {
+  outline: 2px solid var(--kuro-focus-ring);
+  outline-offset: 3px;
+}
+
+.thumbCenterDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.labelsRow {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.labelsRowCompact {
+  align-items: center;
+}
+
+.stepBtn {
+  min-height: 44px;
+  min-width: 44px;
+  border: none;
+  background: transparent;
+  padding: 0 4px;
+  border-radius: var(--kuro-radius-sm, 8px);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--kuro-text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.stepBtn:hover:not(:disabled) {
+  background-color: var(--kuro-surface);
+  color: var(--kuro-text);
+}
+
+.stepBtnCompact {
+  flex: 1;
+  min-width: 0;
+}
+
+.stepBtnActive {
+  font-weight: 900;
+  font-size: 12px;
+}
+
+.descriptionBox {
+  padding: 10px 12px;
+  border-radius: var(--kuro-radius-md, 12px);
+  border: 1px solid var(--kuro-border);
+  background-color: var(--kuro-card);
+  margin-top: 2px;
+}
+
+.descriptionText {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.45;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}

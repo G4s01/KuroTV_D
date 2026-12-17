@@ -1,0 +1,121 @@
+import { isTauriRuntime } from '@/services/tauri/platform';
+import type { ExternalPlayerChoice } from '@/services/storage/app-storage';
+
+export interface StreamProxyInfo {
+  baseUrl: string;
+  token: string;
+}
+
+export interface ExternalPlayerResult {
+  launched: boolean;
+  playerName: string;
+}
+
+export type LocalEpisodeResolver = (
+  animeId: string,
+  episodeNumber: number,
+  explicitLocalPath?: string
+) => Promise<string | null> | string | null;
+
+let localEpisodeResolver: LocalEpisodeResolver | null = null;
+
+/**
+ * Registers the Phase 6 offline file resolver without introducing a module cycle.
+ */
+export function registerLocalEpisodeResolver(resolver: LocalEpisodeResolver): void {
+  localEpisodeResolver = resolver;
+}
+
+export async function resolvePlayableLocalPath(
+  animeId: string,
+  episodeNumber: number,
+  explicitLocalPath?: string
+): Promise<string | null> {
+  if (localEpisodeResolver) {
+    try {
+      const resolved = await localEpisodeResolver(animeId, episodeNumber, explicitLocalPath);
+      if (resolved) return resolved;
+    } catch {
+      // Fallback safely below
+    }
+  }
+  return explicitLocalPath?.trim() ? explicitLocalPath.trim() : null;
+}
+
+export async function getStreamProxyInfo(): Promise<StreamProxyInfo | null> {
+  if (!isTauriRuntime()) return null;
+  const { invoke } = await import('@tauri-apps/api/core');
+  return invoke<StreamProxyInfo>('get_stream_proxy_info');
+}
+
+export async function buildProxiedStreamUrl(
+  targetUrl: string,
+  referer?: string
+): Promise<string> {
+  if (!targetUrl) return '';
+  if (!isTauriRuntime()) {
+    return targetUrl;
+  }
+  const { invoke } = await import('@tauri-apps/api/core');
+  return invoke<string>('build_proxied_stream_url', {
+    url: targetUrl,
+    referer: referer || null,
+  });
+}
+
+export async function buildProxiedLocalUrl(filePath: string): Promise<string> {
+  if (!filePath) return '';
+  if (!isTauriRuntime()) {
+    return filePath;
+  }
+  const { invoke } = await import('@tauri-apps/api/core');
+  return invoke<string>('build_proxied_local_url', {
+    filePath,
+  });
+}
+
+export async function launchExternalPlayer(params: {
+  targetUrl: string;
+  referer?: string;
+  title?: string;
+  choice?: ExternalPlayerChoice;
+}): Promise<ExternalPlayerResult> {
+  if (!isTauriRuntime()) {
+    throw new Error('Player esterno disponibile solo nell’app desktop Tauri.');
+  }
+  const { invoke } = await import('@tauri-apps/api/core');
+  return invoke<ExternalPlayerResult>('open_external_player', {
+    targetUrl: params.targetUrl,
+    referer: params.referer || null,
+    title: params.title || null,
+    choice: params.choice || 'auto',
+  });
+}
+
+export async function setDesktopFullscreen(enabled: boolean): Promise<boolean> {
+  if (!isTauriRuntime()) {
+    try {
+      if (enabled && document.documentElement.requestFullscreen) {
+        await document.documentElement.requestFullscreen();
+        return true;
+      }
+      if (!enabled && document.fullscreenElement && document.exitFullscreen) {
+        await document.exitFullscreen();
+        return false;
+      }
+    } catch {
+      return enabled;
+    }
+    return enabled;
+  }
+  const { invoke } = await import('@tauri-apps/api/core');
+  return invoke<boolean>('set_desktop_fullscreen', { enabled });
+}
+
+export async function setDesktopPipWindow(enabled: boolean): Promise<boolean> {
+  if (!isTauriRuntime()) {
+    return enabled;
+  }
+  const { invoke } = await import('@tauri-apps/api/core');
+  return invoke<boolean>('set_desktop_pip_window', { enabled });
+}

@@ -1,0 +1,92 @@
+.dialog {
+  width: min(380px, calc(100vw - 40px));
+  max-width: 100%;
+  margin: auto;
+  padding: 22px;
+  border-radius: var(--kuro-radius-lg, 16px);
+  border: 1px solid var(--kuro-border);
+  background-color: var(--kuro-surface);
+  color: var(--kuro-text);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
+}
+
+.dialog[open] {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.iconBadge {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  border: 1.5px solid;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+  text-transform: uppercase;
+  text-align: center;
+  letter-spacing: 0.5px;
+  color: var(--kuro-text);
+}
+
+.message {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  text-transform: uppercase;
+  text-align: center;
+  color: var(--kuro-text-secondary);
+}
+
+.actions {
+  display: flex;
+  gap: 10px;
+  width: 100%;
+  margin-top: 8px;
+}
+
+.btn {
+  flex: 1;
+  min-height: 44px;
+  border-radius: var(--kuro-radius-md, 12px);
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  padding: 0 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: opacity 0.15s ease, transform 0.1s ease, border-color 0.15s ease;
+}
+
+.btn:hover {
+  opacity: 0.9;
+}
+
+.btn:active {
+  transform: scale(0.97);
+}
+
+.cancelBtn {
+  background-color: var(--kuro-card);
+  border: 1px solid var(--kuro-border);
+  color: var(--kuro-text);
+}
+
+.cancelBtn:hover {
+  border-color: var(--kuro-text-muted);
+}
+
+.confirmBtn {
+  border: none;
+}

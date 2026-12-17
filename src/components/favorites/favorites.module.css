@@ -1,0 +1,46 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-height: 100%;
+}
+
+.scrollArea {
+  flex: 1;
+  overflow-y: auto;
+  padding-bottom: 24px;
+}
+
+.virtualRow {
+  display: grid;
+  gap: 14px;
+  justify-content: start;
+  padding-bottom: 18px;
+}
+
+.emptyBox {
+  padding: 56px 24px;
+  border-radius: 14px;
+  border: 1px dashed var(--kuro-border);
+  background: var(--kuro-surface);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  text-align: center;
+  color: var(--kuro-text-muted);
+}
+
+.emptyTitle {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 900;
+  color: var(--kuro-text);
+}
+
+.emptyDesc {
+  margin: 0;
+  font-size: 12px;
+  max-width: 420px;
+}

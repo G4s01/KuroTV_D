@@ -1,0 +1,99 @@
+# Local Reference Repositories (MAI committare)
+_KuroTV_M_ref/
+_KuroTV_S_ref/
+_kurosync_ref/
+
+# Node & Frontend Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Vite & Frontend Build Outputs
+dist/
+dist-ssr/
+*.local
+!.vscode/settings.json
+!.vscode/extensions.json
+
+# Rust & Tauri v2 Build Artifacts
+target/
+src-tauri/target/
+src-tauri/gen/schemas/
+src-tauri/WixTools/
+**/*.rs.bk
+
+# Desktop Installers, Bundles & Updater Signatures (distribuiti via GitHub Releases / R2)
+*.exe
+*.msi
+*.AppImage
+*.deb
+*.rpm
+*.dmg
+*.app
+*.sig
+*.nsis.zip
+*.tar.gz
+*.zip
+*.7z
+release-artifacts/
+
+# Credentials, Signing Keys & Encrypted Backups (MAI committare)
+credentials/
+secure-backups/
+*credentials*.txt
+signing-credentials.txt
+*.enc
+*.orig.*
+*.key
+*.pem
+*.pfx
+*.p12
+*.crt
+*.der
+*.jks
+*.keystore
+tauri-signing.key*
+
+# Environment Files (MAI committare i segreti reali)
+.env
+.env.*
+.env*.local
+!.env.example
+.dev.vars
+.dev.vars.*
+
+# Cloudflare Workers & Wrangler
+.wrangler/
+wrangler.log
+workers/*/node_modules/
+workers/*/.wrangler/
+
+# Logs
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+pnpm-debug.*
+*.log
+
+# OS, Temp & Agentic Metadata
+.DS_Store
+Thumbs.db
+tmp/
+temp/
+.antigravity/
+.system_generated/
+
+# TypeScript, Cache & Tests
+*.tsbuildinfo
+.turbo/
+coverage/
+*.lcov
+.nyc_output/
+
+# IDEs
+.idea/
+*.iml
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+_KuroTV_S_ref/

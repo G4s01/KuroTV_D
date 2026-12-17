@@ -1,0 +1,478 @@
+import React from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AniSkipButton } from '@/components/AniSkipButton';
+import { ServerBottomSheet } from '@/components/ServerBottomSheet';
+import {
+  MAX_STALL_AUTO_RELOADS,
+  PlayerTimeline,
+  STALL_AUTO_RELOAD_THRESHOLD_MS,
+  STALL_BUFFERING_THRESHOLD_MS,
+  STALL_MANUAL_RELOAD_THRESHOLD_MS,
+  STALL_SOFT_KICK_THRESHOLD_MS,
+  VideoPlayerView,
+  computeTimelineChapters,
+  evaluatePlaybackStall,
+  findChapterAtTime,
+  formatDeltaTime,
+  formatTime,
+  getAniSkipChapterBadge,
+  resolvePlayingChangeState,
+  resolveStatusChangeState,
+  syncPlayerSnapshot,
+} from '@/components/player';
+import { RouterProvider } from '@/router';
+import { computeAniSkipOverlayState, doesEndingCoincideWithEnd } from '@/services/aniskip';
+import { AnimeWorldScraper } from '@/services/scraper';
+import { AppStorage, desktopStorageAdapter } from '@/services/storage';
+import { ThemeProvider } from '@/theme';
+import type { AniSkipResult, AniSkipSettings, AnimeDetail } from '@/types';
+
+const MANUAL_SETTINGS: AniSkipSettings = {
+  mode: 'manual',
+  enableOpening: true,
+  enableEnding: true,
+  enableRecap: true,
+  buttonDuration: 15,
+};
+
+const SAMPLE_SKIPS: AniSkipResult[] = [
+  {
+    skipId: 'op-1',
+    skipType: 'op',
+    interval: { startTime: 90, endTime: 180 },
+    episodeLength: 1420,
+  },
+  {
+    skipId: 'ed-end',
+    skipType: 'ed',
+    interval: { startTime: 1325, endTime: 1417 },
+    episodeLength: 1420,
+  },
+];
+
+const POST_CREDITS_SKIPS: AniSkipResult[] = [
+  {
+    skipId: 'recap-1',
+    skipType: 'recap',
+    interval: { startTime: 10, endTime: 60 },
+    episodeLength: 1420,
+  },
+  {
+    skipId: 'op-1',
+    skipType: 'op',
+    interval: { startTime: 90, endTime: 180 },
+    episodeLength: 1420,
+  },
+  {
+    skipId: 'ed-mid',
+    skipType: 'ed',
+    interval: { startTime: 1260, endTime: 1350 },
+    episodeLength: 1420,
+  },
+];
+
+const MOCK_DETAIL: AnimeDetail = {
+  id: 'frieren-beyond',
+  title: 'Sousou no Frieren',
+  thumbnail: 'https://img.example.com/frieren.jpg',
+  synopsis: 'Storia fantasy epica.',
+  link: 'https://www.animeworld.so/play/frieren-beyond',
+  genres: ['Fantasy', 'Avventura'],
+  totalEpisodes: 28,
+  status: 'Finito',
+  releaseYear: 2023,
+  malId: 52991,
+  episodes: [
+    {
+      id: 'ep-1',
+      number: 1,
+      title: 'La fine del viaggio',
+      dataId: 'd-1',
+      referer: 'https://www.animeworld.so/play/frieren-beyond/ep-1',
+      servers: [
+        { id: '9', name: 'AnimeWorld Server', dataId: 'd-1' },
+        { id: '6', name: 'Server 2', dataId: 'd-1b' },
+      ],
+    },
+    {
+      id: 'ep-2',
+      number: 2,
+      title: 'Non doveva essere per forza magia',
+      dataId: 'd-2',
+      referer: 'https://www.animeworld.so/play/frieren-beyond/ep-2',
+      servers: [{ id: '9', name: 'AnimeWorld Server', dataId: 'd-2' }],
+    },
+  ],
+  servers: [
+    { id: '9', name: 'AnimeWorld Server' },
+    { id: '6', name: 'Server 2' },
+  ],
+};
+
+function renderWithProviders(ui: React.ReactElement) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={client}>
+      <ThemeProvider>
+        <RouterProvider>{ui}</RouterProvider>
+      </ThemeProvider>
+    </QueryClientProvider>
+  );
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  desktopStorageAdapter.resetForTesting();
+  vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(() => Promise.resolve());
+  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe('Phase 4 — AniSkip Overlay State Machine', () => {
+  it('replaces SALTA with PROSSIMO on ending coinciding within 5s of end when next episode exists', () => {
+    expect(doesEndingCoincideWithEnd(SAMPLE_SKIPS[1], 1420)).toBe(true);
+
+    const stateWithNext = computeAniSkipOverlayState({
+      currentTime: 1330,
+      episodeDuration: 1420,
+      skips: SAMPLE_SKIPS,
+      settings: MANUAL_SETTINGS,
+      hasNextEpisode: true,
+    });
+    expect(stateWithNext.primarySkip?.action).toBe('next');
+    expect(stateWithNext.separateNext).toBeNull();
+
+    // Last episode (no next) keeps SALTA
+    const stateLastEp = computeAniSkipOverlayState({
+      currentTime: 1330,
+      episodeDuration: 1420,
+      skips: SAMPLE_SKIPS,
+      settings: MANUAL_SETTINGS,
+      hasNextEpisode: false,
+    });
+    expect(stateLastEp.primarySkip?.action).toBe('skip');
+  });
+
+  it('never shows SALTA and PROSSIMO together with post-credits content, and handles auto mode', () => {
+    // During ending (before post-credits): shows SALTA
+    const duringEnding = computeAniSkipOverlayState({
+      currentTime: 1265,
+      episodeDuration: 1420,
+      skips: POST_CREDITS_SKIPS,
+      settings: MANUAL_SETTINGS,
+      hasNextEpisode: true,
+    });
+    expect(duringEnding.primarySkip?.action).toBe('skip');
+    expect(duringEnding.separateNext).toBeNull();
+
+    // After ending finishes: shows separate PROSSIMO
+    const postEnding = computeAniSkipOverlayState({
+      currentTime: 1352,
+      episodeDuration: 1420,
+      skips: POST_CREDITS_SKIPS,
+      settings: MANUAL_SETTINGS,
+      hasNextEpisode: true,
+    });
+    expect(postEnding.primarySkip).toBeNull();
+    expect(postEnding.separateNext?.startTime).toBe(1350);
+
+    // Auto mode jumps straight past ending to post-credits, then shows PROSSIMO
+    const autoIds = new Set<string>();
+    const autoOpening = computeAniSkipOverlayState({
+      currentTime: 92,
+      episodeDuration: 1420,
+      skips: POST_CREDITS_SKIPS,
+      settings: { ...MANUAL_SETTINGS, mode: 'auto' },
+      hasNextEpisode: true,
+      autoSkippedIds: autoIds,
+    });
+    expect(autoOpening.autoAction?.action).toBe('skip');
+    expect(autoOpening.autoAction?.targetTime).toBeCloseTo(180.5);
+  });
+
+  it('renders AniSkipButton progress border, fires onTimeout, and invokes onSkip', () => {
+    const onSkip = vi.fn();
+    const onTimeout = vi.fn();
+
+    const { rerender } = render(
+      <ThemeProvider>
+        <AniSkipButton
+          variant="skip"
+          startTime={90}
+          endTime={180}
+          currentTime={95}
+          durationSeconds={10}
+          onSkip={onSkip}
+          onTimeout={onTimeout}
+        />
+      </ThemeProvider>
+    );
+
+    const btn = screen.getByRole('button', { name: /SALTA INTRO/i });
+    expect(btn).toHaveTextContent('SALTA');
+    expect(onTimeout).not.toHaveBeenCalled();
+
+    fireEvent.click(btn);
+    expect(onSkip).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <ThemeProvider>
+        <AniSkipButton
+          variant="next"
+          startTime={1350}
+          endTime={1420}
+          currentTime={1365}
+          durationSeconds={10}
+          onSkip={onSkip}
+          onTimeout={onTimeout}
+        />
+      </ThemeProvider>
+    );
+
+    expect(screen.getByText('PROSSIMO')).toBeInTheDocument();
+    expect(onTimeout).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Phase 4 — Timeline Chapters, Formatting & Playback State Machine', () => {
+  it('computes contiguous timeline chapters and formats deltas and badges correctly', () => {
+    const chapters = computeTimelineChapters(1420, POST_CREDITS_SKIPS, '#E50914');
+    expect(chapters.map((c) => c.type)).toEqual([
+      'episode',
+      'recap',
+      'episode',
+      'op',
+      'episode',
+      'ed',
+      'post-credits',
+    ]);
+    expect(chapters[1].playedColor).toBe('#38BDF8');
+    expect(chapters[3].playedColor).toBe('#FBBF24');
+    expect(chapters[5].playedColor).toBe('#A78BFA');
+    expect(chapters[6].playedColor).toBe('#34D399');
+
+    expect(findChapterAtTime(100, chapters)?.label).toBe('[SIGLA INIZIALE]');
+    expect(getAniSkipChapterBadge(1380, 1420, POST_CREDITS_SKIPS).label).toBe(
+      '[POST-CREDITS]'
+    );
+    expect(formatTime(3725)).toBe('1:02:05');
+    expect(formatDeltaTime(125)).toEqual({ text: '+02:05', color: '#4ADE80' });
+    expect(formatDeltaTime(-45)).toEqual({ text: '-00:45', color: '#F87171' });
+
+    const onSeek = vi.fn();
+    render(
+      <PlayerTimeline
+        duration={1420}
+        currentTime={100}
+        primaryColor="#E50914"
+        onSeek={onSeek}
+        aniSkipResults={POST_CREDITS_SKIPS}
+      />
+    );
+    const slider = screen.getByRole('slider', { name: 'TIMELINE VIDEO' });
+    fireEvent.keyDown(slider, { key: 'ArrowRight' });
+    expect(onSeek).toHaveBeenCalledWith(110);
+  });
+
+  it('distinguishes external pauses from buffering and escalates stall recovery thresholds', () => {
+    const externalPause = resolvePlayingChangeState({
+      playing: false,
+      status: 'readyToPlay',
+      userWantsPlayback: true,
+      hasEnded: false,
+      isScrubbing: false,
+    });
+    expect(externalPause).toEqual({
+      isPlaying: false,
+      isBuffering: false,
+      userWantsPlayback: false,
+      shouldResetAdvanceTimestamp: false,
+    });
+
+    const realBuffering = resolvePlayingChangeState({
+      playing: false,
+      status: 'loading',
+      userWantsPlayback: true,
+      hasEnded: false,
+      isScrubbing: false,
+    });
+    expect(realBuffering.isBuffering).toBe(true);
+
+    expect(
+      resolveStatusChangeState({
+        status: 'readyToPlay',
+        hasError: false,
+        playerPlaying: false,
+        userWantsPlayback: false,
+        hasEnded: false,
+        isScrubbing: false,
+      }).isBuffering
+    ).toBe(false);
+
+    expect(
+      syncPlayerSnapshot({
+        playerPlaying: true,
+        playerStatus: 'readyToPlay',
+        userWantsPlayback: false,
+        hasEnded: false,
+        isScrubbing: false,
+      }).isPlaying
+    ).toBe(true);
+
+    const baseInput = {
+      time: 120,
+      duration: 1420,
+      lastAdvanceTime: 120,
+      lastAdvanceTimestamp: 1000,
+      userWantsPlayback: true,
+      hasEnded: false,
+      isScrubbing: false,
+      playerPlaying: true,
+      playerStatus: 'loading',
+      isBuffering: false,
+      softKickAttempted: false,
+      reloadAttempts: 0,
+    };
+
+    const s1 = evaluatePlaybackStall({
+      ...baseInput,
+      now: 1000 + STALL_BUFFERING_THRESHOLD_MS,
+    });
+    expect(s1.nextIsBuffering).toBe(true);
+    expect(s1.recoveryAction).toBe('none');
+
+    const s2 = evaluatePlaybackStall({
+      ...baseInput,
+      now: 1000 + STALL_SOFT_KICK_THRESHOLD_MS,
+    });
+    expect(s2.recoveryAction).toBe('soft_kick');
+
+    const s3 = evaluatePlaybackStall({
+      ...baseInput,
+      softKickAttempted: true,
+      now: 1000 + STALL_MANUAL_RELOAD_THRESHOLD_MS,
+    });
+    expect(s3.showManualReload).toBe(true);
+    expect(s3.recoveryAction).toBe('none');
+
+    const s4 = evaluatePlaybackStall({
+      ...baseInput,
+      softKickAttempted: true,
+      now: 1000 + STALL_AUTO_RELOAD_THRESHOLD_MS,
+    });
+    expect(s4.recoveryAction).toBe('reload_stream');
+
+    const s5 = evaluatePlaybackStall({
+      ...baseInput,
+      softKickAttempted: true,
+      reloadAttempts: MAX_STALL_AUTO_RELOADS,
+      now: 1000 + STALL_AUTO_RELOAD_THRESHOLD_MS,
+    });
+    expect(s5.recoveryAction).toBe('none');
+  });
+});
+
+describe('Phase 4 — ServerBottomSheet & VideoPlayerView Desktop Integration', () => {
+  it('supports speed, server switch, and external player actions in ServerBottomSheet', () => {
+    const onSelectSpeed = vi.fn();
+    const onSelectServer = vi.fn();
+    const onOpenExternal = vi.fn();
+
+    render(
+      <ThemeProvider>
+        <ServerBottomSheet
+          isVisible={true}
+          onClose={vi.fn()}
+          servers={[
+            { id: '9', name: 'AnimeWorld Server' },
+            { id: '6', name: 'Server 2' },
+          ]}
+          currentServerId="9"
+          onSelectServer={onSelectServer}
+          currentSpeed={1.0}
+          onSelectSpeed={onSelectSpeed}
+          onOpenExternalPlayer={onOpenExternal}
+          showServerSelection={true}
+        />
+      </ThemeProvider>
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '1.5X' }));
+    expect(onSelectSpeed).toHaveBeenCalledWith(1.5);
+
+    fireEvent.click(screen.getByRole('button', { name: /Server 2/i }));
+    expect(onSelectServer).toHaveBeenCalledWith('6');
+
+    fireEvent.click(screen.getByRole('button', { name: 'APRI IN MPV' }));
+    expect(onOpenExternal).toHaveBeenCalledWith('mpv');
+  });
+
+  it('resolves stream, persists volume, cycles speed, opens sheets, and toggles PiP HUD', async () => {
+    AppStorage.setPlayerVolume(80);
+    vi.spyOn(AnimeWorldScraper, 'getAnimeDetail').mockResolvedValue(MOCK_DETAIL);
+    vi.spyOn(AnimeWorldScraper, 'resolveEpisodeVideo').mockResolvedValue({
+      url: 'https://cdn.example.com/ep1.mp4',
+      format: 'mp4',
+      headers: {},
+      serverName: 'AnimeWorld Server',
+      serverId: '9',
+    });
+
+    const onPipChange = vi.fn();
+    renderWithProviders(
+      <VideoPlayerView
+        animeId={MOCK_DETAIL.id}
+        episodeId="ep-1"
+        episodeNumber={1}
+        animeTitle={MOCK_DETAIL.title}
+        onPipModeChange={onPipChange}
+      />
+    );
+
+    await waitFor(() =>
+      expect(AnimeWorldScraper.resolveEpisodeVideo).toHaveBeenCalled()
+    );
+
+    expect(screen.getByText('Sousou no Frieren')).toBeInTheDocument();
+    expect(screen.getByText('EPISODIO 1')).toBeInTheDocument();
+
+    // Volume loaded from AppStorage
+    const volSlider = screen.getByLabelText('VOLUME PLAYER') as HTMLInputElement;
+    expect(volSlider.value).toBe('80');
+    fireEvent.change(volSlider, { target: { value: '65' } });
+    expect(AppStorage.getPlayerVolume()).toBe(65);
+
+    // Cycle playback speed 1X -> 1.25X
+    const speedBtn = screen.getByRole('button', { name: 'VELOCITÀ 1X' });
+    fireEvent.click(speedBtn);
+    expect(screen.getByRole('button', { name: 'VELOCITÀ 1.25X' })).toBeInTheDocument();
+
+    // Open Episodes modal & Info modal
+    fireEvent.click(screen.getByRole('button', { name: 'LISTA EPISODI' }));
+    expect(screen.getByText('EPISODI (2)')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'CHIUDI LISTA EPISODI' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'INFORMAZIONI EPISODIO E ANIME' }));
+    expect(screen.getByText('EPISODIO 1/28')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'CHIUDI SCHEDA INFORMAZIONI' }));
+
+    // Toggle PiP mini-player HUD on & off
+    fireEvent.click(screen.getByRole('button', { name: 'PICTURE IN PICTURE' }));
+    await waitFor(() => expect(onPipChange).toHaveBeenCalledWith(true));
+    expect(
+      screen.getByRole('button', { name: 'ESPANDI DA PICTURE IN PICTURE' })
+    ).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'ESPANDI DA PICTURE IN PICTURE' })
+    );
+    await waitFor(() => expect(onPipChange).toHaveBeenCalledWith(false));
+  });
+});

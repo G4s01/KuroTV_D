@@ -1,0 +1,168 @@
+.skeleton {
+  background-color: #161616;
+  border: 1px solid #262626;
+  overflow: hidden;
+  display: block;
+}
+
+.animated {
+  animation: kuro-skeleton-pulse 1.7s ease-in-out infinite;
+}
+
+:global([data-theme-mode='light']) .skeleton {
+  background-color: #e4e4e7;
+  border-color: #d4d4d8;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cardPoster {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1.45;
+  border-radius: var(--kuro-radius-md, 12px);
+  overflow: hidden;
+  background-color: var(--kuro-card);
+  border: 1px solid var(--kuro-border);
+}
+
+.cardBadge {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+}
+
+.cardLines {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0 2px;
+}
+
+.epGrid {
+  height: 52px;
+  min-height: 44px;
+}
+
+.epList {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  border-radius: var(--kuro-radius-md, 12px);
+  background-color: var(--kuro-card);
+  border: 1px solid var(--kuro-border);
+  min-height: 56px;
+}
+
+.epListLeft {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+}
+
+.epListInfo {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+}
+
+.pageWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  padding-bottom: 32px;
+}
+
+.heroBox {
+  position: relative;
+  width: 100%;
+  height: 320px;
+  border-radius: var(--kuro-radius-lg, 16px);
+  overflow: hidden;
+  border: 1px solid var(--kuro-border);
+}
+
+.heroContent {
+  position: absolute;
+  left: 24px;
+  bottom: 24px;
+  right: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sectionHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.cardsGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(165px, 1fr));
+  gap: 14px;
+}
+
+.masterDetail {
+  display: grid;
+  grid-template-columns: 360px 1fr;
+  gap: 24px;
+}
+
+@media (max-width: 899px) {
+  .masterDetail {
+    grid-template-columns: 1fr;
+  }
+}
+
+.playerBox {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 420px;
+  background-color: #000000;
+  border-radius: var(--kuro-radius-md, 12px);
+  overflow: hidden;
+  border: 1px solid var(--kuro-border);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 20px;
+}
+
+.scheduleRow {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.scheduleCard {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px;
+  border-radius: var(--kuro-radius-md, 12px);
+  background-color: var(--kuro-surface);
+  border: 1px solid var(--kuro-border);
+}
