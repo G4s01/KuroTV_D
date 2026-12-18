@@ -880,7 +880,12 @@ describe('Phase 10 (/boost): Core Parity, Security Hardening & Edge Cases', () =
       fs.readFileSync(path.join(REPO_ROOT, 'src-tauri/tauri.conf.json'), 'utf8')
     ) as {
       version: string;
-      bundle?: { createUpdaterArtifacts?: boolean | string };
+      bundle?: {
+        createUpdaterArtifacts?: boolean | string;
+        linux?: {
+          appimage?: { bundleMediaFramework?: boolean };
+        };
+      };
       plugins?: { updater?: { endpoints?: string[]; pubkey?: string } };
     };
     const cargoToml = fs.readFileSync(
@@ -893,6 +898,7 @@ describe('Phase 10 (/boost): Core Parity, Security Hardening & Edge Cases', () =
     expect(tauriConf.version).toBe(pkg.version);
     expect(cargoVersionMatch?.[1]).toBe(pkg.version);
     expect(tauriConf.bundle?.createUpdaterArtifacts).toBe(true);
+    expect(tauriConf.bundle?.linux?.appimage?.bundleMediaFramework).toBe(true);
     expect(tauriConf.plugins?.updater?.pubkey).toBe('');
     expect(tauriConf.plugins?.updater?.endpoints?.[0]).toContain('/desktop/latest.json');
 
@@ -948,6 +954,9 @@ describe('Phase 10 (/boost): Core Parity, Security Hardening & Edge Cases', () =
     expect(releaseYml).toContain('*.rpm.sig');
     expect(releaseYml).toContain('linux-x86_64-deb');
     expect(releaseYml).toContain('linux-x86_64-rpm');
+    expect(releaseYml).toContain('gstreamer1.0-plugins-good');
+    expect(releaseYml).toContain('gstreamer1.0-libav');
+    expect(releaseYml).toContain('libgstautodetect.so');
     expect(releaseYml).toContain('--config');
 
     const buildScript = fs.readFileSync(path.join(REPO_ROOT, 'scripts/build-release.sh'), 'utf8');

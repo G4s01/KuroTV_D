@@ -122,7 +122,17 @@ jobs:
             librsvg2-dev \
             patchelf \
             libssl-dev \
-            rpm
+            rpm \
+            gstreamer1.0-plugins-base \
+            gstreamer1.0-plugins-good \
+            gstreamer1.0-plugins-bad \
+            gstreamer1.0-plugins-ugly \
+            gstreamer1.0-libav \
+            gstreamer1.0-pulseaudio \
+            gstreamer1.0-alsa \
+            gstreamer1.0-gl \
+            libgstreamer1.0-dev \
+            libgstreamer-plugins-base1.0-dev
 
       - name: Install Node dependencies
         run: npm ci
@@ -227,6 +237,23 @@ jobs:
             -name '*.rpm' -o \
             -name '*.rpm.sig' \
           \) -exec cp -v {} "${OUT_DIR}/" \;
+          APPIMAGE_FILE=$(find "${OUT_DIR}" -maxdepth 1 -type f -name '*.AppImage' | head -n 1 || true)
+          if [ -n "${APPIMAGE_FILE}" ]; then
+            chmod +x "${APPIMAGE_FILE}"
+            VERIFY_DIR="${RUNNER_TEMP}/verify-appimage-gst"
+            rm -rf "${VERIFY_DIR}" && mkdir -p "${VERIFY_DIR}"
+            (
+              cd "${VERIFY_DIR}"
+              "${APPIMAGE_FILE}" --appimage-extract "usr/lib*/gstreamer-1.0/libgstautodetect.so" >/dev/null 2>&1 || true
+            )
+            if ! find "${VERIFY_DIR}" -name 'libgstautodetect.so' | grep -q .; then
+              echo "::error::AppImage is missing GStreamer libgstautodetect.so (autoaudiosink)! Check bundleMediaFramework."
+              rm -rf "${VERIFY_DIR}"
+              exit 1
+            fi
+            rm -rf "${VERIFY_DIR}"
+            echo "Verified GStreamer autoaudiosink plugin (libgstautodetect.so) is bundled inside AppImage."
+          fi
           ls -la "${OUT_DIR}"
 
       - name: Stage Windows artifacts
