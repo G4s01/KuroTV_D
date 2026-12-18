@@ -1,23 +1,10 @@
 import React from 'react';
-import {
-  ArrowLeft,
-  Moon,
-  Sun,
-  Trash2,
-} from 'lucide-react';
-import themeCustomIcon from '@/assets/icons/theme-custom.svg';
-import themeOledIcon from '@/assets/icons/theme-oled.svg';
-import themeOrchidIcon from '@/assets/icons/theme-orchid.svg';
-import themePikachuIcon from '@/assets/icons/theme-pikachu.svg';
-import themeRainbowIcon from '@/assets/icons/theme-rainbow.svg';
-import { CURRENT_CHANGELOG, formatChangelog } from '@/constants/changelog';
 import { useRouter } from '@/router';
 import {
   MalAuthService,
   MalSyncService,
   registerMalCoreHooks,
 } from '@/services/mal';
-import { AppStorage, type HistoryRetentionDays } from '@/services/storage/app-storage';
 import {
   SyncManager,
   isMalAuthCallbackDeepLink,
@@ -27,13 +14,14 @@ import {
   type ParsedKuroSyncDeepLink,
   type SyncStatus,
 } from '@/services/sync';
-import { getDeviceMetadata, initDeviceMetadata } from '@/services/sync/device-info';
+import { initDeviceMetadata } from '@/services/sync/device-info';
+import { isTauriRuntime } from '@/services/tauri/platform';
 import {
-  getRuntimePlatformInfo,
-  isTauriRuntime,
-  type RuntimePlatformInfo,
-} from '@/services/tauri/platform';
-import { THEME_PALETTES, useTheme, type ThemeFamily } from '@/theme';
+  UpdaterService,
+  UpdateStore,
+  useIsUpdateDismissed,
+  usePendingUpdate,
+} from '@/services/updater';
 import type { AnimeDetail, Episode } from '@/types';
 import { AnimeDetailView, registerAnimeDetailMalSlot } from './anime';
 import { ConfirmModal } from './ConfirmModal';
@@ -42,65 +30,30 @@ import { ExploreView } from './explore';
 import { FavoritesView } from './favorites';
 import { HistoryView } from './history';
 import { HomeView } from './home';
-import { MalStatusPill, MalSyncSummaryCard, MalView } from './mal';
+import { MalStatusPill, MalView } from './mal';
 import { VideoPlayerView } from './player';
 import {
+  AboutSettingsView,
+  AppearanceSettingsView,
   AuthorizeTvModal,
-  DownloadSettingsCard,
+  DownloadsSettingsView,
+  HistorySettingsView,
+  PlaybackSettingsView,
+  SettingsHeader,
+  SettingsHubView,
+  SourceSettingsView,
   SyncConnectModal,
   SyncDevicesCard,
   SyncProfileModal,
-  SyncSettingsCard,
+  SyncSettingsPageView,
 } from './settings';
-import { StepSlider, type StepItem } from './StepSlider';
 import { TabletNavigationRail } from './TabletNavigationRail';
+import { UpdateModal } from './UpdateModal';
 import styles from './AppShell.module.css';
 
-const THEME_ICONS: Record<ThemeFamily, string> = {
-  oled: themeOledIcon,
-  pikachu: themePikachuIcon,
-  orchid: themeOrchidIcon,
-  rainbow: themeRainbowIcon,
-  custom: themeCustomIcon,
-};
-
-const RETENTION_STEPS: StepItem<HistoryRetentionDays>[] = [
-  {
-    label: 'OFF',
-    value: -1,
-    description: 'CRONOLOGIA DISATTIVATA: NASCONDE LA TAB CRONOLOGIA DALLA RAIL DI NAVIGAZIONE.',
-  },
-  {
-    label: '30GG',
-    value: 30,
-    description: 'CONSERVA LA CRONOLOGIA DEGLI EPISODI PER 30 GIORNI.',
-  },
-  {
-    label: '60GG',
-    value: 60,
-    description: 'CONSERVA LA CRONOLOGIA DEGLI EPISODI PER 60 GIORNI.',
-  },
-  {
-    label: '90GG',
-    value: 90,
-    description: 'CONSERVA LA CRONOLOGIA DEGLI EPISODI PER 90 GIORNI.',
-  },
-  {
-    label: '180GG',
-    value: 180,
-    description: 'CONSERVA LA CRONOLOGIA DEGLI EPISODI PER 180 GIORNI.',
-  },
-  {
-    label: 'ON',
-    value: 0,
-    description: 'CONSERVAZIONE PERMANENTE ILLIMITATA IN ARCHIVIO LOCALE.',
-  },
-];
-
 export const AppShell: React.FC = () => {
-  const { currentRoute, activeTab, canGoBack, isHistoryEnabled, setHistoryEnabled, switchTab, navigate, goBack } =
+  const { currentRoute, activeTab, canGoBack, isHistoryEnabled, switchTab, navigate, goBack } =
     useRouter();
-  const { family, mode, customColor, selectThemeFamily, setCustomColor } = useTheme();
 
   const searchInputRef = React.useRef<HTMLInputElement>(null);
   const consumedDeepLinkKeysRef = React.useRef<Set<string>>(new Set());
@@ -108,10 +61,6 @@ export const AppShell: React.FC = () => {
   const [isPlayerPip, setIsPlayerPip] = React.useState(false);
   const [pendingSyncDeepLink, setPendingSyncDeepLink] =
     React.useState<ParsedKuroSyncDeepLink | null>(null);
-  const [retention, setRetention] = React.useState<HistoryRetentionDays>(() =>
-    AppStorage.getHistoryRetentionDays()
-  );
-  const [confirmOpen, setConfirmOpen] = React.useState(false);
   const [syncStatus, setSyncStatus] = React.useState<SyncStatus>(() =>
     SyncManager.getStatus()
   );
@@ -123,33 +72,24 @@ export const AppShell: React.FC = () => {
   const [deepLinkTvCode, setDeepLinkTvCode] = React.useState<string | null>(
     null
   );
-  const [deviceMeta, setDeviceMeta] = React.useState(() => getDeviceMetadata());
-  const [platformInfo, setPlatformInfo] = React.useState<RuntimePlatformInfo>({
-    os: 'linux',
-    arch: 'x86_64',
-    deviceType: 'desktop',
-    appVersion: CURRENT_CHANGELOG.version,
-  });
+  const [autoStartOtaInstall, setAutoStartOtaInstall] = React.useState(false);
+  const pendingUpdate = usePendingUpdate();
+  const isUpdateDismissed = useIsUpdateDismissed();
 
   React.useEffect(() => {
     registerMalCoreHooks();
     registerAnimeDetailMalSlot(({ anime }) => <MalStatusPill anime={anime} />);
 
     let active = true;
-    void initDeviceMetadata().then((meta) => {
-      if (active) setDeviceMeta(meta);
-    });
-    getRuntimePlatformInfo().then((info) => {
-      if (active) {
-        setPlatformInfo(info);
-        setDeviceMeta(getDeviceMetadata());
-      }
-    });
-    const unsubscribe = AppStorage.addSettingsListener((settings) => {
-      if (settings.historyRetentionDays !== undefined) {
-        setRetention(settings.historyRetentionDays);
-      }
-    });
+    void initDeviceMetadata();
+    void UpdaterService.checkForUpdates()
+      .then((res) => {
+        if (active && res.isUpdateAvailable && res.manifest) {
+          UpdateStore.setPendingUpdate(res);
+        }
+      })
+      .catch(() => {});
+
     const unsubSync = SyncManager.addSyncListener(setSyncStatus);
     const unsubMal = MalAuthService.addAuthListener((malStatus) => {
       setIsMalConnected(malStatus.isConnected);
@@ -159,7 +99,6 @@ export const AppShell: React.FC = () => {
     }
     return () => {
       active = false;
-      unsubscribe();
       unsubSync();
       unsubMal();
     };
@@ -266,7 +205,10 @@ export const AppShell: React.FC = () => {
         return;
       }
 
-      if (e.key === 'Escape' && !confirmOpen && canGoBack) {
+      const hasOpenDialog =
+        Boolean(pendingSyncDeepLink || railConnectOpen || railProfileOpen || deepLinkTvCode) ||
+        Boolean(pendingUpdate?.isUpdateAvailable && pendingUpdate.manifest && !isUpdateDismissed);
+      if (e.key === 'Escape' && !hasOpenDialog && canGoBack) {
         goBack();
       }
     };
@@ -284,7 +226,18 @@ export const AppShell: React.FC = () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('mouseup', onMouseUp);
     };
-  }, [canGoBack, confirmOpen, currentRoute.name, goBack, switchTab]);
+  }, [
+    canGoBack,
+    currentRoute.name,
+    deepLinkTvCode,
+    goBack,
+    isUpdateDismissed,
+    pendingSyncDeepLink,
+    pendingUpdate,
+    railConnectOpen,
+    railProfileOpen,
+    switchTab,
+  ]);
 
   const processDeepLinkUrls = React.useCallback(
     (urls: string[]) => {
@@ -397,14 +350,11 @@ export const AppShell: React.FC = () => {
     }
   }, [currentRoute.name, isPlayerPip]);
 
-  const handleRetentionChange = (next: HistoryRetentionDays) => {
-    setRetention(next);
-    AppStorage.setHistoryRetentionDays(next);
-    setHistoryEnabled(next !== -1);
-  };
-
   const isHomeVisible = currentRoute.name === 'home';
   const isPlayerRoute = currentRoute.name === 'player';
+  const hasPendingUpdate = Boolean(
+    pendingUpdate?.isUpdateAvailable && pendingUpdate.manifest
+  );
 
   return (
     <div className={styles.shell}>
@@ -413,6 +363,7 @@ export const AppShell: React.FC = () => {
           activeTab={activeTab}
           isMalActive={currentRoute.name === 'mal'}
           isHistoryEnabled={isHistoryEnabled}
+          hasPendingUpdate={hasPendingUpdate}
           syncStatus={{
             isConnected: syncStatus.isConnected,
             profileId: syncStatus.profileId,
@@ -540,137 +491,106 @@ export const AppShell: React.FC = () => {
         )}
 
         {currentRoute.name === 'settings' && (
-          <section aria-label="IMPOSTAZIONI" className={styles.tabPane}>
-            <h1 className={styles.brandTitle}>IMPOSTAZIONI</h1>
-
-            <SyncSettingsCard
-              onOpenDevicesScreen={() =>
-                navigate({ name: 'settings-subpage', subpage: 'devices' })
-              }
+          <div className={styles.tabPane}>
+            <SettingsHubView
+              onOpenSubpage={(subpage) => navigate({ name: 'settings-subpage', subpage })}
+              onOpenMal={() => navigate({ name: 'mal' })}
+              onOpenSyncConnect={() => setRailConnectOpen(true)}
+              onOpenProfileModal={() => setRailProfileOpen(true)}
             />
-
-            <MalSyncSummaryCard onOpenMalScreen={() => navigate({ name: 'mal' })} />
-
-            <div className={styles.card}>
-              <h2 className={styles.cardTitle}>TEMA OLED & PALETTE DINAMICA</h2>
-              <p className={styles.cardDesc}>
-                TOCCA UN TEMA PER APPLICARLO. TOCCA DI NUOVO IL TEMA ATTIVO PER INVERTIRE OLED DARK / LIGHT.
-              </p>
-              <div className={styles.themeGrid}>
-                {THEME_PALETTES.map((palette) => {
-                  const isActive = family === palette.id;
-                  return (
-                    <button
-                      key={palette.id}
-                      type="button"
-                      className={`${styles.themeBtn} ${isActive ? styles.themeBtnActive : ''}`}
-                      onClick={() => selectThemeFamily(palette.id)}
-                      title={palette.name}
-                      aria-label={`TEMA ${palette.name}`}
-                      aria-pressed={isActive}
-                    >
-                      <img
-                        src={THEME_ICONS[palette.id]}
-                        alt=""
-                        className={styles.themeIcon}
-                        aria-hidden="true"
-                      />
-                      {isActive && (
-                        <span className={styles.modeBadge} aria-hidden="true">
-                          {mode === 'dark' ? <Moon size={10} /> : <Sun size={10} />}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-
-                {family === 'custom' && (
-                  <label className={styles.iconBtn} title="COLORE PERSONALIZZATO">
-                    <span>HEX</span>
-                    <input
-                      type="color"
-                      value={customColor}
-                      onChange={(e) => setCustomColor(e.target.value)}
-                      aria-label="COLORE TEMA PERSONALIZZATO"
-                    />
-                  </label>
-                )}
-              </div>
-            </div>
-
-            <DownloadSettingsCard
-              onOpenDownloadsScreen={() => navigate({ name: 'downloads' })}
-            />
-
-            <div className={styles.card}>
-              <h2 className={styles.cardTitle}>CONSERVAZIONE CRONOLOGIA (STEPSLIDER)</h2>
-              <StepSlider
-                steps={RETENTION_STEPS}
-                value={retention}
-                onChange={handleRetentionChange}
-                isInactive={(step) => step.value === -1}
-                accessibilityLabelPrefix="RITENZIONE CRONOLOGIA"
-              />
-              <div>
-                <button
-                  type="button"
-                  className={styles.primaryBtn}
-                  onClick={() => setConfirmOpen(true)}
-                >
-                  <Trash2 size={15} aria-hidden="true" />
-                  <span>TEST CONFIRM MODAL</span>
-                </button>
-              </div>
-            </div>
-
-            <div className={styles.card}>
-              <h2 className={styles.cardTitle}>INFO SISTEMA & CHANGELOG</h2>
-              <div className={styles.metaGrid}>
-                <div className={styles.metaItem}>
-                  <span className={styles.metaLabel}>PIATTAFORMA & DEVICE TYPE</span>
-                  <span className={styles.metaValue}>
-                    {platformInfo.os.toUpperCase()} ({platformInfo.arch.toUpperCase()}) •{' '}
-                    {deviceMeta.deviceType.toUpperCase()} ({deviceMeta.deviceName.toUpperCase()})
-                  </span>
-                </div>
-                <div className={styles.metaItem}>
-                  <span className={styles.metaLabel}>VERSIONE APP</span>
-                  <span className={styles.metaValue}>V{platformInfo.appVersion}</span>
-                </div>
-              </div>
-              <pre className={styles.changelogPre}>{formatChangelog(CURRENT_CHANGELOG)}</pre>
-            </div>
-          </section>
+          </div>
         )}
+
+        {currentRoute.name === 'settings-subpage' &&
+          currentRoute.subpage === 'appearance' && (
+            <div className={styles.tabPane}>
+              <AppearanceSettingsView onBack={goBack} />
+            </div>
+          )}
+
+        {currentRoute.name === 'settings-subpage' &&
+          currentRoute.subpage === 'playback' && (
+            <div className={styles.tabPane}>
+              <PlaybackSettingsView onBack={goBack} />
+            </div>
+          )}
+
+        {currentRoute.name === 'settings-subpage' &&
+          currentRoute.subpage === 'sync' && (
+            <div className={styles.tabPane}>
+              <SyncSettingsPageView
+                onBack={goBack}
+                onOpenDevicesScreen={() =>
+                  navigate({ name: 'settings-subpage', subpage: 'devices' })
+                }
+                onOpenMalScreen={() => navigate({ name: 'mal' })}
+              />
+            </div>
+          )}
 
         {currentRoute.name === 'settings-subpage' &&
           currentRoute.subpage === 'devices' && (
             <section aria-label="GESTIONE ACCESSI" className={styles.tabPane}>
-              <div className={styles.headerWithBack}>
-                <button
-                  type="button"
-                  className={styles.iconBtn}
-                  onClick={goBack}
-                  aria-label="TORNA INDIETRO"
-                >
-                  <ArrowLeft size={16} aria-hidden="true" />
-                </button>
-                <h1 className={styles.brandTitle}>GESTIONE ACCESSI &amp; DISPOSITIVI</h1>
-              </div>
+              <SettingsHeader
+                title="GESTIONE ACCESSI & DISPOSITIVI"
+                subtitle="SESSIONI ATTIVE DESKTOP, MOBILE, TV & WEB"
+                onBack={goBack}
+              />
               <SyncDevicesCard onDisconnected={goBack} />
             </section>
           )}
+
+        {currentRoute.name === 'settings-subpage' &&
+          currentRoute.subpage === 'downloads' && (
+            <div className={styles.tabPane}>
+              <DownloadsSettingsView
+                onBack={goBack}
+                onOpenDownloadsScreen={() => navigate({ name: 'downloads' })}
+              />
+            </div>
+          )}
+
+        {currentRoute.name === 'settings-subpage' &&
+          currentRoute.subpage === 'source' && (
+            <div className={styles.tabPane}>
+              <SourceSettingsView onBack={goBack} />
+            </div>
+          )}
+
+        {currentRoute.name === 'settings-subpage' &&
+          currentRoute.subpage === 'history' && (
+            <div className={styles.tabPane}>
+              <HistorySettingsView onBack={goBack} />
+            </div>
+          )}
+
+        {currentRoute.name === 'settings-subpage' &&
+          currentRoute.subpage === 'about' && (
+            <div className={styles.tabPane}>
+              <AboutSettingsView
+                onBack={goBack}
+                autoStartInstall={autoStartOtaInstall}
+                onAutoStartConsumed={() => setAutoStartOtaInstall(false)}
+              />
+            </div>
+          )}
       </main>
 
-      <ConfirmModal
-        visible={confirmOpen}
-        title="CONFERMA OPERAZIONE"
-        message="QUESTA FINESTRA MODALE USA IL COMPONENTE IN-APP NATIVO <DIALOG> CON CONTRASTO YIQ E SUPPORTO TASTIERA ESC."
-        variant="danger"
-        confirmText="CONFERMA"
-        cancelText="ANNULLA"
-        onConfirm={() => setConfirmOpen(false)}
-        onCancel={() => setConfirmOpen(false)}
+      <UpdateModal
+        visible={Boolean(
+          hasPendingUpdate &&
+            pendingUpdate?.manifest &&
+            !isUpdateDismissed &&
+            !isPlayerRoute
+        )}
+        manifest={pendingUpdate?.manifest ?? null}
+        currentVersion={pendingUpdate?.currentVersion ?? ''}
+        onDismissLater={() => UpdateStore.setDismissedForSession(true)}
+        onUpdateNow={() => {
+          UpdateStore.setDismissedForSession(true);
+          setAutoStartOtaInstall(true);
+          navigate({ name: 'settings-subpage', subpage: 'about' });
+        }}
       />
 
       <ConfirmModal

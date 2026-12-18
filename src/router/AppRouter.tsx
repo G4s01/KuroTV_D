@@ -45,9 +45,14 @@ export function RouterProvider({
     initialHistoryEnabled !== undefined ? initialHistoryEnabled : AppStorage.isHistoryEnabled()
   );
 
+  const stackRef = React.useRef<AppRoute[]>(stack);
+  const isHistoryEnabledRef = React.useRef<boolean>(isHistoryEnabled);
+
   React.useEffect(() => {
     return AppStorage.addSettingsListener(() => {
-      setIsHistoryEnabled(AppStorage.isHistoryEnabled());
+      const enabled = AppStorage.isHistoryEnabled();
+      isHistoryEnabledRef.current = enabled;
+      setIsHistoryEnabled(enabled);
     });
   }, []);
 
@@ -56,23 +61,25 @@ export function RouterProvider({
   // Guard: if History retention becomes disabled while viewing History, return to Home
   React.useEffect(() => {
     if (!isHistoryEnabled && currentRoute.name === 'history') {
+      const nextStack: AppRoute[] = [DEFAULT_ROUTE];
+      stackRef.current = nextStack;
       setActiveTab('home');
-      setStack([DEFAULT_ROUTE]);
+      setStack(nextStack);
     }
   }, [isHistoryEnabled, currentRoute.name]);
 
-  const switchTab = React.useCallback(
-    (tab: PrimaryTab) => {
-      const safeTab: PrimaryTab = tab === 'history' && !isHistoryEnabled ? 'home' : tab;
-      setActiveTab(safeTab);
-      setStack([{ name: safeTab }]);
-    },
-    [isHistoryEnabled]
-  );
+  const switchTab = React.useCallback((tab: PrimaryTab) => {
+    const safeTab: PrimaryTab =
+      tab === 'history' && !isHistoryEnabledRef.current ? 'home' : tab;
+    const nextStack: AppRoute[] = [{ name: safeTab }];
+    stackRef.current = nextStack;
+    setActiveTab(safeTab);
+    setStack(nextStack);
+  }, []);
 
   const navigate = React.useCallback(
     (route: AppRoute) => {
-      if (route.name === 'history' && !isHistoryEnabled) {
+      if (route.name === 'history' && !isHistoryEnabledRef.current) {
         switchTab('home');
         return;
       }
@@ -80,32 +87,36 @@ export function RouterProvider({
         switchTab(route.name);
         return;
       }
-      setStack((prev) => [...prev, route]);
+      const nextStack = [...stackRef.current, route];
+      stackRef.current = nextStack;
+      setStack(nextStack);
     },
-    [isHistoryEnabled, switchTab]
+    [switchTab]
   );
 
   const replace = React.useCallback(
     (route: AppRoute) => {
-      if (route.name === 'history' && !isHistoryEnabled) {
+      if (route.name === 'history' && !isHistoryEnabledRef.current) {
         switchTab('home');
         return;
       }
       if (isPrimaryTabRoute(route)) {
         setActiveTab(route.name);
       }
-      setStack((prev) => {
-        if (prev.length <= 1) return [route];
-        return [...prev.slice(0, -1), route];
-      });
+      const prev = stackRef.current;
+      const nextStack = prev.length <= 1 ? [route] : [...prev.slice(0, -1), route];
+      stackRef.current = nextStack;
+      setStack(nextStack);
     },
-    [isHistoryEnabled, switchTab]
+    [switchTab]
   );
 
   const goBack = React.useCallback(() => {
-    if (stack.length > 1) {
-      const nextStack = stack.slice(0, -1);
+    const prev = stackRef.current;
+    if (prev.length > 1) {
+      const nextStack = prev.slice(0, -1);
       const top = nextStack[nextStack.length - 1];
+      stackRef.current = nextStack;
       if (top && isPrimaryTabRoute(top)) {
         setActiveTab(top.name);
       }
@@ -113,15 +124,18 @@ export function RouterProvider({
       return true;
     }
 
+    const active = prev[prev.length - 1] ?? DEFAULT_ROUTE;
     // Tablet-style rule: backing out from a secondary tab returns to Home
-    if (currentRoute.name !== 'home') {
+    if (active.name !== 'home') {
+      const nextStack: AppRoute[] = [DEFAULT_ROUTE];
+      stackRef.current = nextStack;
       setActiveTab('home');
-      setStack([DEFAULT_ROUTE]);
+      setStack(nextStack);
       return true;
     }
 
     return false;
-  }, [stack, currentRoute.name]);
+  }, []);
 
   const canGoBack = stack.length > 1 || currentRoute.name !== 'home';
 

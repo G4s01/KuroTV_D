@@ -15,6 +15,7 @@ export interface DownloadItem {
   fileUri: string;
   remoteUrl: string;
   format: 'mp4' | 'hls';
+  preferredServerId?: string;
   totalBytes: number;
   downloadedBytes: number;
   progress: number; // 0 - 100

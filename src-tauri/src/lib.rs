@@ -146,6 +146,11 @@ fn set_desktop_pip_window(
     Ok(false)
 }
 
+#[tauri::command]
+fn relaunch_app(app: tauri::AppHandle) {
+    app.restart();
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let mut builder = tauri::Builder::default()
@@ -176,8 +181,16 @@ pub fn run() {
                 if !deep_links.is_empty() {
                     let _ = app.emit("kuro://deep-link-args", deep_links);
                 }
-            }))
-            .plugin(tauri_plugin_updater::Builder::new().build());
+            }));
+
+        let mut updater_builder = tauri_plugin_updater::Builder::new();
+        if let Some(pubkey) = option_env!("TAURI_SIGNING_PUBLIC_KEY") {
+            let trimmed = pubkey.trim();
+            if !trimmed.is_empty() {
+                updater_builder = updater_builder.pubkey(trimmed);
+            }
+        }
+        builder = builder.plugin(updater_builder.build());
     }
 
     builder
@@ -232,6 +245,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_runtime_platform,
             confirm_app_close,
+            relaunch_app,
             device::get_device_metadata,
             storage::storage_get_all,
             storage::storage_set,
@@ -249,6 +263,7 @@ pub fn run() {
             stream_proxy::build_proxied_stream_url,
             stream_proxy::build_proxied_local_url,
             stream_proxy::open_external_player,
+            stream_proxy::detect_external_players,
             downloader::download_get_default_dir,
             downloader::download_register_custom_dir,
             downloader::download_start_transfer,

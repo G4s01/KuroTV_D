@@ -375,14 +375,17 @@ describe('Phase 2 — Desktop Device Metadata & AppStorage UI Integration', () =
     );
 
     fireEvent.click(screen.getByLabelText('IMPOSTAZIONI'));
+    fireEvent.click(screen.getByTestId('settings-row-appearance'));
     expect(screen.getByText('TEMA OLED & PALETTE DINAMICA')).toBeInTheDocument();
 
     fireEvent.click(screen.getByLabelText('TEMA PIKACHU'));
     expect(AppStorage.getThemeFamily()).toBe('pikachu');
 
-    // Setting history retention to OFF (-1) hides CRONOLOGIA from the rail and persists -1
+    // Return to Hub and open History subpage to set retention to OFF (-1)
+    fireEvent.click(screen.getByTestId('settings-back-btn'));
+    fireEvent.click(screen.getByTestId('settings-row-history'));
     expect(screen.getByLabelText('CRONOLOGIA')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'RITENZIONE CRONOLOGIA OFF' }));
+    fireEvent.click(screen.getByRole('button', { name: 'RITENZIONE CRONOLOGIA EPISODI OFF' }));
     expect(AppStorage.getHistoryRetentionDays()).toBe(-1);
     expect(AppStorage.isHistoryEnabled()).toBe(false);
     expect(screen.queryByLabelText('CRONOLOGIA')).not.toBeInTheDocument();

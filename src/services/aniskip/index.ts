@@ -227,12 +227,33 @@ export const AniSkipService = {
     const url = `${ANISKIP_API_BASE}/skip-times/${cleanMalId}/${epNum}?${typesQuery}&episodeLength=${cleanDuration}`;
 
     let customTimer: ReturnType<typeof setTimeout> | null = null;
-    let effectiveSignal = signal;
-    if (!effectiveSignal) {
-      if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
-        effectiveSignal = AbortSignal.timeout(12000);
+    let effectiveSignal: AbortSignal | undefined;
+    let detachSignalListener: (() => void) | null = null;
+
+    if (typeof AbortController !== 'undefined') {
+      const controller = new AbortController();
+      effectiveSignal = controller.signal;
+      if (signal) {
+        if (signal.aborted) {
+          controller.abort();
+        } else {
+          const onAbort = () => {
+            try {
+              controller.abort();
+            } catch {
+              // ignore
+            }
+          };
+          signal.addEventListener('abort', onAbort, { once: true });
+          detachSignalListener = () => {
+            try {
+              signal.removeEventListener('abort', onAbort);
+            } catch {
+              // ignore
+            }
+          };
+        }
       } else {
-        const controller = new AbortController();
         customTimer = setTimeout(() => {
           try {
             controller.abort();
@@ -240,7 +261,6 @@ export const AniSkipService = {
             // ignore
           }
         }, 12000);
-        effectiveSignal = controller.signal;
       }
     }
 
@@ -297,6 +317,7 @@ export const AniSkipService = {
       if (customTimer) {
         clearTimeout(customTimer);
       }
+      detachSignalListener?.();
     }
   },
 };

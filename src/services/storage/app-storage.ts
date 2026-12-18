@@ -103,6 +103,8 @@ export interface AppSettings {
   aniSkipSettings?: AniSkipSettings;
   playerTapDelayMs?: PlayerTapDelayMs;
   externalPlayer?: ExternalPlayerChoice;
+  compactMode?: boolean;
+  launchPlayerFullscreen?: boolean;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -124,6 +126,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   aniSkipSettings: DEFAULT_ANISKIP_SETTINGS,
   playerTapDelayMs: DEFAULT_PLAYER_TAP_DELAY_MS,
   externalPlayer: 'auto',
+  compactMode: false,
+  launchPlayerFullscreen: false,
 };
 
 export interface SearchHistoryItem {
@@ -460,8 +464,27 @@ export const AppStorage = {
     if (normalizedPartial.customColors) {
       AppStorage.setObject(StorageKeys.CUSTOM_THEME_COLORS, normalizedPartial.customColors);
     }
-    if (normalizedPartial.tld) {
-      AppStorage.setTld(normalizedPartial.tld);
+    if (normalizedPartial.customDomain) {
+      const fullCustom =
+        normalizedPartial.customDomain.startsWith('http://') ||
+        normalizedPartial.customDomain.startsWith('https://')
+          ? normalizedPartial.customDomain
+          : `https://${normalizedPartial.customDomain}`;
+      updated.customDomain = fullCustom;
+      domainSyncHandler?.setBaseUrl(fullCustom);
+      AppStorage.setObject(StorageKeys.APP_SETTINGS, updated);
+    } else if (normalizedPartial.tld) {
+      const cleanTld = normalizedPartial.tld.replace(/^\.+/, '').trim().toLowerCase();
+      if (cleanTld) {
+        updated.tld = cleanTld;
+        delete updated.customDomain;
+        domainSyncHandler?.setTld(cleanTld);
+        AppStorage.setObject(StorageKeys.APP_SETTINGS, updated);
+      }
+    } else if (normalizedPartial.customDomain === null || normalizedPartial.customDomain === '') {
+      delete updated.customDomain;
+      domainSyncHandler?.setTld(updated.tld || 'so');
+      AppStorage.setObject(StorageKeys.APP_SETTINGS, updated);
     }
     if (normalizedPartial.historyRetentionDays !== undefined) {
       AppStorage.cleanupExpiredHistory(normalizedPartial.historyRetentionDays);
@@ -621,7 +644,7 @@ export const AppStorage = {
     return settings.tld || domainSyncHandler?.getTld() || 'so';
   },
 
-  setTld: (newTld: string): void => {
+  setTld: (newTld: string, isRemoteSync = false): void => {
     const cleanTld = newTld.replace(/^\.+/, '').trim().toLowerCase();
     if (cleanTld) {
       domainSyncHandler?.setTld(cleanTld);
@@ -629,6 +652,10 @@ export const AppStorage = {
       const updated = { ...settings, tld: cleanTld };
       delete updated.customDomain;
       AppStorage.setObject(StorageKeys.APP_SETTINGS, updated);
+      if (!isRemoteSync) {
+        AppStorage.recordSyncMutation('sharedSettings', { tld: cleanTld, customDomain: null });
+      }
+      notifySettingsListeners(updated);
     }
   },
 
@@ -640,7 +667,7 @@ export const AppStorage = {
 
   getCustomDomain: (): string | undefined => AppStorage.getSettings().customDomain,
 
-  setCustomDomain: (domainOrUrl: string): void => {
+  setCustomDomain: (domainOrUrl: string, isRemoteSync = false): void => {
     const trimmed = domainOrUrl.trim().replace(/\/+$/, '');
     if (trimmed) {
       const fullUrl =
@@ -650,15 +677,23 @@ export const AppStorage = {
       domainSyncHandler?.setBaseUrl(fullUrl);
       const detectedTld = domainSyncHandler?.getTld() || 'so';
       const settings = AppStorage.getSettings();
-      AppStorage.setObject(StorageKeys.APP_SETTINGS, {
+      const updated: AppSettings = {
         ...settings,
         customDomain: fullUrl,
         tld: detectedTld,
-      });
+      };
+      AppStorage.setObject(StorageKeys.APP_SETTINGS, updated);
+      if (!isRemoteSync) {
+        AppStorage.recordSyncMutation('sharedSettings', {
+          customDomain: fullUrl,
+          tld: detectedTld,
+        });
+      }
+      notifySettingsListeners(updated);
     }
   },
 
-  removeCustomDomain: (): void => {
+  removeCustomDomain: (isRemoteSync = false): void => {
     const settings = AppStorage.getSettings();
     const updated = { ...settings };
     delete updated.customDomain;
@@ -667,6 +702,13 @@ export const AppStorage = {
     updated.tld = fallbackTld;
     domainSyncHandler?.setTld(fallbackTld);
     AppStorage.setObject(StorageKeys.APP_SETTINGS, updated);
+    if (!isRemoteSync) {
+      AppStorage.recordSyncMutation('sharedSettings', {
+        customDomain: null,
+        tld: fallbackTld,
+      });
+    }
+    notifySettingsListeners(updated);
   },
 
   getThemeFamily: (): ThemeFamily => AppStorage.getSettings().themeFamily || 'default',

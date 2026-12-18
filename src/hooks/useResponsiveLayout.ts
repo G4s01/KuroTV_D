@@ -1,10 +1,15 @@
 import React from 'react';
+import { AppStorage } from '@/services/storage/app-storage';
 
 export interface CardDimensionsOptions {
   paddingHorizontal?: number;
   gap?: number;
   minCardWidth?: number;
   maxColumns?: number;
+}
+
+export interface ComputeResponsiveLayoutOptions {
+  compactMode?: boolean;
 }
 
 export interface ResponsiveLayout {
@@ -35,9 +40,14 @@ export const MASTER_DETAIL_MIN_WIDTH = 900;
 /**
  * Pure calculation function for desktop Tablet-Style responsive layout.
  */
-export function computeResponsiveLayout(width: number, height: number): ResponsiveLayout {
+export function computeResponsiveLayout(
+  width: number,
+  height: number,
+  layoutOptions?: ComputeResponsiveLayoutOptions
+): ResponsiveLayout {
   const safeWidth = Number.isFinite(width) && width > 0 ? width : 1280;
   const safeHeight = Number.isFinite(height) && height > 0 ? height : 800;
+  const isCompact = Boolean(layoutOptions?.compactMode);
 
   const isDesktopWide = safeWidth >= MASTER_DETAIL_MIN_WIDTH;
   const isLandscape = safeWidth >= safeHeight;
@@ -46,10 +56,22 @@ export function computeResponsiveLayout(width: number, height: number): Responsi
   const contentWidth = Math.max(0, safeWidth - railWidth);
 
   const getCardDimensions = (options?: CardDimensionsOptions) => {
-    const padding = options?.paddingHorizontal ?? 24;
-    const gap = options?.gap ?? 14;
-    const minWidth = options?.minCardWidth ?? 170;
-    const maxCols = options?.maxColumns ?? 7;
+    const padding = options?.paddingHorizontal ?? (isCompact ? 18 : 24);
+    const gap = isCompact
+      ? options?.gap !== undefined
+        ? Math.max(8, Math.round(options.gap * 0.75))
+        : 10
+      : (options?.gap ?? 14);
+    const minWidth = isCompact
+      ? options?.minCardWidth !== undefined
+        ? Math.max(118, Math.round(options.minCardWidth * 0.8))
+        : 136
+      : (options?.minCardWidth ?? 170);
+    const maxCols = isCompact
+      ? options?.maxColumns !== undefined
+        ? options.maxColumns + 2
+        : 9
+      : (options?.maxColumns ?? 7);
 
     const cols = Math.max(
       2,
@@ -58,7 +80,7 @@ export function computeResponsiveLayout(width: number, height: number): Responsi
 
     const totalPadding = padding * 2;
     const totalGaps = gap * (cols - 1);
-    const cardW = Math.max(120, Math.floor((contentWidth - totalPadding - totalGaps) / cols));
+    const cardW = Math.max(110, Math.floor((contentWidth - totalPadding - totalGaps) / cols));
     const cardH = Math.floor(cardW * 1.45);
 
     return {
@@ -80,12 +102,15 @@ export function computeResponsiveLayout(width: number, height: number): Responsi
     : contentWidth;
 
   const episodeColumns = isMasterDetail
-    ? Math.max(4, Math.min(8, Math.floor(rightDetailWidth / 84)))
+    ? Math.max(
+        4,
+        Math.min(isCompact ? 10 : 8, Math.floor(rightDetailWidth / (isCompact ? 70 : 84)))
+      )
     : 4;
 
   const portraitEpisodeColumns = Math.max(
     4,
-    Math.min(8, Math.floor((Math.min(contentWidth, 960) - 32) / 84))
+    Math.min(isCompact ? 10 : 8, Math.floor((Math.min(contentWidth, 960) - 32) / (isCompact ? 70 : 84)))
   );
 
   return {
@@ -117,9 +142,17 @@ export function useResponsiveLayout(): ResponsiveLayout {
       height: window.innerHeight || 800,
     };
   });
+  const [compactMode, setCompactMode] = React.useState<boolean>(() =>
+    Boolean(AppStorage.getSettings().compactMode)
+  );
 
   React.useEffect(() => {
-    if (typeof window === 'undefined') return;
+    const unsubscribe = AppStorage.addSettingsListener((settings) => {
+      setCompactMode(Boolean(settings.compactMode));
+    });
+    if (typeof window === 'undefined') {
+      return unsubscribe;
+    }
     const onResize = () => {
       setSize({
         width: window.innerWidth || 1280,
@@ -127,11 +160,14 @@ export function useResponsiveLayout(): ResponsiveLayout {
       });
     };
     window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
+    return () => {
+      unsubscribe();
+      window.removeEventListener('resize', onResize);
+    };
   }, []);
 
   return React.useMemo(
-    () => computeResponsiveLayout(size.width, size.height),
-    [size.width, size.height]
+    () => computeResponsiveLayout(size.width, size.height, { compactMode }),
+    [size.width, size.height, compactMode]
   );
 }

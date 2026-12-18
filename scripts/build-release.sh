@@ -234,12 +234,40 @@ main() {
     export TAURI_SIGNING_PRIVATE_KEY_PATH="${TAURI_SIGNING_PRIVATE_KEY}"
     unset TAURI_SIGNING_PRIVATE_KEY
   fi
+
+  if [ -z "${TAURI_SIGNING_PUBLIC_KEY:-}" ]; then
+    if [ -n "${TAURI_SIGNING_PRIVATE_KEY_PATH:-}" ] && [ -f "${TAURI_SIGNING_PRIVATE_KEY_PATH}.pub" ]; then
+      TAURI_SIGNING_PUBLIC_KEY="$(cat "${TAURI_SIGNING_PRIVATE_KEY_PATH}.pub")"
+    elif [ -f "${ROOT_DIR}/credentials/kurotv-desktop.key.pub" ]; then
+      TAURI_SIGNING_PUBLIC_KEY="$(cat "${ROOT_DIR}/credentials/kurotv-desktop.key.pub")"
+    fi
+  elif [ -f "${TAURI_SIGNING_PUBLIC_KEY}" ]; then
+    TAURI_SIGNING_PUBLIC_KEY="$(cat "${TAURI_SIGNING_PUBLIC_KEY}")"
+  fi
+  TAURI_SIGNING_PUBLIC_KEY="$(printf '%s' "${TAURI_SIGNING_PUBLIC_KEY:-}" | tr -d '\r\n')"
+  if [ -n "${TAURI_SIGNING_PUBLIC_KEY}" ]; then
+    export TAURI_SIGNING_PUBLIC_KEY
+  fi
+
+  HAS_SIGNING_PRIVATE_KEY=0
   if [ -n "${TAURI_SIGNING_PRIVATE_KEY_PATH:-}" ] && [ -f "${TAURI_SIGNING_PRIVATE_KEY_PATH}" ]; then
+    HAS_SIGNING_PRIVATE_KEY=1
     log "Chiave Minisign rilevata (file): ${TAURI_SIGNING_PRIVATE_KEY_PATH}"
   elif [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
+    HAS_SIGNING_PRIVATE_KEY=1
     log "Chiave Minisign rilevata da variabile d'ambiente TAURI_SIGNING_PRIVATE_KEY."
   elif [ "${SKIP_BUILD}" -eq 0 ]; then
-    warn "TAURI_SIGNING_PRIVATE_KEY non trovata: i pacchetti updater potrebbero non generare i file .sig!"
+    warn "TAURI_SIGNING_PRIVATE_KEY non trovata: build senza firma updater (createUpdaterArtifacts=false)."
+  fi
+
+  if [ "${HAS_SIGNING_PRIVATE_KEY}" -eq 1 ]; then
+    if [ -z "${TAURI_SIGNING_PUBLIC_KEY:-}" ] && [ "${SKIP_BUILD}" -eq 0 ]; then
+      err "TAURI_SIGNING_PUBLIC_KEY mancante: necessaria per generare firme e manifest updater."
+      exit 1
+    fi
+    if [ "${AUTO_YES}" -eq 1 ] || [ "${CI_MODE}" -eq 1 ]; then
+      export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}"
+    fi
   fi
 
   log "Bucket R2:  ${BOLD}${R2_PRIVATE_BUCKET_NAME}${NC}"
@@ -336,7 +364,8 @@ main() {
   ISO_DATE=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
 
   TMP_NOTES=$(mktemp)
-  trap 'rm -f "${TMP_NOTES}"' EXIT
+  TMP_UPDATER_CONFIG=""
+  trap 'rm -f "${TMP_NOTES:-}" "${TMP_UPDATER_CONFIG:-}"' EXIT
 
   PREV_CHANGELOG_BODY=""
   PREV_CHANGELOG_BODY=$(node -e '
@@ -598,9 +627,27 @@ export function formatChangelog(entry: ChangelogEntry): string {
   mkdir -p "${OTA_DIR}" "${CUSTOM_ART_DIR}/linux" "${CUSTOM_ART_DIR}/windows"
 
   if [ "${SKIP_BUILD}" -eq 0 ]; then
+    TAURI_BUILD_ARGS=()
+    if [ "${AUTO_YES}" -eq 1 ] || [ "${CI_MODE}" -eq 1 ]; then
+      TAURI_BUILD_ARGS+=(--ci)
+    fi
+    if [ "${HAS_SIGNING_PRIVATE_KEY}" -eq 1 ] && [ -n "${TAURI_SIGNING_PUBLIC_KEY:-}" ]; then
+      TMP_UPDATER_CONFIG=$(mktemp --suffix=.json)
+      node -e '
+        const fs = require("fs");
+        const updater = { pubkey: process.argv[2] };
+        const ep = (process.argv[3] || "").trim();
+        if (ep) updater.endpoints = [ep];
+        fs.writeFileSync(process.argv[1], JSON.stringify({ plugins: { updater } }));
+      ' "${TMP_UPDATER_CONFIG}" "${TAURI_SIGNING_PUBLIC_KEY}" "${VITE_UPDATE_MANIFEST_URL:-${OTA_WORKER_URL%/}/desktop/latest.json}"
+      TAURI_BUILD_ARGS+=(--config "${TMP_UPDATER_CONFIG}")
+    else
+      TAURI_BUILD_ARGS+=(--config '{"bundle":{"createUpdaterArtifacts":false}}')
+    fi
+
     if [ "${WINDOWS_ONLY}" -eq 0 ]; then
       log "Compilazione Linux Tauri v2 (${TAURI_CMD} build)..."
-      ${TAURI_CMD} build
+      ${TAURI_CMD} build "${TAURI_BUILD_ARGS[@]}"
       ok "Build Linux completata."
     fi
 
@@ -628,7 +675,7 @@ export function formatChangelog(entry: ChangelogEntry): string {
           WIN_EXTRA_ARGS=(--config '{"bundle":{"windows":{"nsis":{"installerTarget":"amd64-unicode"}}}}')
         fi
         log "Cross-compilazione Windows x86_64 via cargo-xwin (--bundles ${WIN_BUNDLES})..."
-        ${TAURI_CMD} build --runner cargo-xwin --target x86_64-pc-windows-msvc --bundles "${WIN_BUNDLES}" "${WIN_EXTRA_ARGS[@]}"
+        ${TAURI_CMD} build --runner cargo-xwin --target x86_64-pc-windows-msvc --bundles "${WIN_BUNDLES}" "${TAURI_BUILD_ARGS[@]}" "${WIN_EXTRA_ARGS[@]}"
         ok "Cross-compilazione Windows completata."
       else
         if [ "${HAS_WIN_TARGET}" -eq 0 ]; then
@@ -671,14 +718,19 @@ export function formatChangelog(entry: ChangelogEntry): string {
   [ -n "${LINUX_UPDATER_BIN}" ] && [ -f "${LINUX_UPDATER_BIN}.sig" ] && LINUX_UPDATER_SIG="${LINUX_UPDATER_BIN}.sig"
   LINUX_APPIMAGE=$(find_first_file "${LINUX_SEARCH_DIRS[@]}" "*.AppImage")
   LINUX_DEB=$(find_first_file "${LINUX_SEARCH_DIRS[@]}" "*.deb")
+  LINUX_DEB_SIG=""
+  [ -n "${LINUX_DEB}" ] && [ -f "${LINUX_DEB}.sig" ] && LINUX_DEB_SIG="${LINUX_DEB}.sig"
   LINUX_RPM=$(find_first_file "${LINUX_SEARCH_DIRS[@]}" "*.rpm")
+  LINUX_RPM_SIG=""
+  [ -n "${LINUX_RPM}" ] && [ -f "${LINUX_RPM}.sig" ] && LINUX_RPM_SIG="${LINUX_RPM}.sig"
 
   WIN_UPDATER_BIN=$(find_first_file "${WIN_SEARCH_DIRS[@]}" "*-setup.nsis.zip")
   [ -z "${WIN_UPDATER_BIN}" ] && WIN_UPDATER_BIN=$(find_first_file "${WIN_SEARCH_DIRS[@]}" "*-setup.exe")
   [ -z "${WIN_UPDATER_BIN}" ] && WIN_UPDATER_BIN=$(find_first_file "${WIN_SEARCH_DIRS[@]}" "*.msi")
   WIN_UPDATER_SIG=""
   [ -n "${WIN_UPDATER_BIN}" ] && [ -f "${WIN_UPDATER_BIN}.sig" ] && WIN_UPDATER_SIG="${WIN_UPDATER_BIN}.sig"
-  WIN_EXE=$(find_first_file "${WIN_SEARCH_DIRS[@]}" "*.exe")
+  WIN_EXE=$(find_first_file "${WIN_SEARCH_DIRS[@]}" "*-setup.exe")
+  [ -z "${WIN_EXE}" ] && WIN_EXE=$(find_first_file "${WIN_SEARCH_DIRS[@]}" "*.exe")
   WIN_MSI=$(find_first_file "${WIN_SEARCH_DIRS[@]}" "*.msi")
 
   log "Linux AppImage: ${LINUX_APPIMAGE:-non trovato}"
@@ -739,6 +791,24 @@ export function formatChangelog(entry: ChangelogEntry): string {
         signature: sigStr,
         url: `${base}/desktop/${targetName}`
       };
+      if (ext === ".AppImage") {
+        platforms["linux-x86_64-appimage"] = {
+          signature: sigStr,
+          url: `${base}/desktop/${targetName}`
+        };
+      }
+      if (linuxDeb && fs.existsSync(`${linuxDeb}.sig`)) {
+        platforms["linux-x86_64-deb"] = {
+          signature: sigOf(`${linuxDeb}.sig`),
+          url: `${base}/desktop/latest-linux-x86_64.deb`
+        };
+      }
+      if (linuxRpm && fs.existsSync(`${linuxRpm}.sig`)) {
+        platforms["linux-x86_64-rpm"] = {
+          signature: sigOf(`${linuxRpm}.sig`),
+          url: `${base}/desktop/latest-linux-x86_64.rpm`
+        };
+      }
       manifestPlatforms["linux-x86_64"] = {
         url: `${base}/desktop/${targetName}`,
         signature: sigStr,
@@ -764,6 +834,18 @@ export function formatChangelog(entry: ChangelogEntry): string {
         signature: sigStr,
         url: `${base}/desktop/${targetName}`
       };
+      if (ext === ".exe" && winExe && fs.existsSync(`${winExe}.sig`)) {
+        platforms["windows-x86_64-nsis"] = {
+          signature: sigOf(`${winExe}.sig`),
+          url: `${base}/desktop/latest-windows-x86_64.exe`
+        };
+      }
+      if (winMsi && fs.existsSync(`${winMsi}.sig`)) {
+        platforms["windows-x86_64-msi"] = {
+          signature: sigOf(`${winMsi}.sig`),
+          url: `${base}/desktop/latest-windows-x86_64.msi`
+        };
+      }
       manifestPlatforms["windows-x86_64"] = {
         url: `${base}/desktop/${targetName}`,
         signature: sigStr,
@@ -854,12 +936,32 @@ export function formatChangelog(entry: ChangelogEntry): string {
 
     upload_gh_asset "${LINUX_APPIMAGE}" "KuroTV_D-v${NEW_VERSION}-linux-x86_64.AppImage"
     upload_gh_asset "${LINUX_DEB}" "KuroTV_D-v${NEW_VERSION}-linux-amd64.deb"
+    upload_gh_asset "${LINUX_DEB_SIG}" "KuroTV_D-v${NEW_VERSION}-linux-amd64.deb.sig"
     upload_gh_asset "${LINUX_RPM}" "KuroTV_D-v${NEW_VERSION}-linux-x86_64.rpm"
-    upload_gh_asset "${LINUX_UPDATER_BIN}" "KuroTV_D-v${NEW_VERSION}-linux-x86_64.AppImage.tar.gz"
-    upload_gh_asset "${LINUX_UPDATER_SIG}" "KuroTV_D-v${NEW_VERSION}-linux-x86_64.AppImage.tar.gz.sig"
+    upload_gh_asset "${LINUX_RPM_SIG}" "KuroTV_D-v${NEW_VERSION}-linux-x86_64.rpm.sig"
+    if [ -n "${LINUX_UPDATER_BIN}" ] && [ -f "${LINUX_UPDATER_BIN}" ]; then
+      if [[ "${LINUX_UPDATER_BIN}" == *.tar.gz ]]; then
+        upload_gh_asset "${LINUX_UPDATER_BIN}" "KuroTV_D-v${NEW_VERSION}-linux-x86_64.AppImage.tar.gz"
+        upload_gh_asset "${LINUX_UPDATER_SIG}" "KuroTV_D-v${NEW_VERSION}-linux-x86_64.AppImage.tar.gz.sig"
+      else
+        upload_gh_asset "${LINUX_UPDATER_SIG}" "KuroTV_D-v${NEW_VERSION}-linux-x86_64.AppImage.sig"
+      fi
+    fi
     upload_gh_asset "${WIN_EXE}" "KuroTV_D-v${NEW_VERSION}-windows-x86_64-setup.exe"
     upload_gh_asset "${WIN_MSI}" "KuroTV_D-v${NEW_VERSION}-windows-x86_64.msi"
-    upload_gh_asset "${WIN_UPDATER_SIG}" "KuroTV_D-v${NEW_VERSION}-windows-x86_64.sig"
+    if [ -n "${WIN_UPDATER_BIN}" ] && [ -f "${WIN_UPDATER_BIN}" ]; then
+      if [[ "${WIN_UPDATER_BIN}" == *.nsis.zip ]]; then
+        upload_gh_asset "${WIN_UPDATER_BIN}" "KuroTV_D-v${NEW_VERSION}-windows-x86_64.nsis.zip"
+        upload_gh_asset "${WIN_UPDATER_SIG}" "KuroTV_D-v${NEW_VERSION}-windows-x86_64.nsis.zip.sig"
+      elif [[ "${WIN_UPDATER_BIN}" == *.msi ]]; then
+        upload_gh_asset "${WIN_UPDATER_SIG}" "KuroTV_D-v${NEW_VERSION}-windows-x86_64.msi.sig"
+      else
+        upload_gh_asset "${WIN_UPDATER_SIG}" "KuroTV_D-v${NEW_VERSION}-windows-x86_64-setup.exe.sig"
+      fi
+    fi
+    if [ -n "${WIN_MSI}" ] && [ -f "${WIN_MSI}.sig" ] && [[ "${WIN_UPDATER_BIN:-}" != "${WIN_MSI}" ]]; then
+      upload_gh_asset "${WIN_MSI}.sig" "KuroTV_D-v${NEW_VERSION}-windows-x86_64.msi.sig"
+    fi
 
     ok "GitHub Release ${TAG_NAME} sincronizzata."
   else
@@ -899,7 +1001,9 @@ export function formatChangelog(entry: ChangelogEntry): string {
       fi
       upload_r2_file "desktop/latest-linux-x86_64.AppImage" "${LINUX_APPIMAGE}"
       upload_r2_file "desktop/latest-linux-x86_64.deb" "${LINUX_DEB}"
+      upload_r2_file "desktop/latest-linux-x86_64.deb.sig" "${LINUX_DEB_SIG}"
       upload_r2_file "desktop/latest-linux-x86_64.rpm" "${LINUX_RPM}"
+      upload_r2_file "desktop/latest-linux-x86_64.rpm.sig" "${LINUX_RPM_SIG}"
 
       if [ -n "${WIN_UPDATER_BIN}" ] && [ -f "${WIN_UPDATER_BIN}" ]; then
         if [[ "${WIN_UPDATER_BIN}" == *.nsis.zip ]]; then
@@ -915,6 +1019,9 @@ export function formatChangelog(entry: ChangelogEntry): string {
       fi
       upload_r2_file "desktop/latest-windows-x86_64.exe" "${WIN_EXE}"
       upload_r2_file "desktop/latest-windows-x86_64.msi" "${WIN_MSI}"
+      if [ -n "${WIN_MSI}" ] && [ -f "${WIN_MSI}.sig" ] && [[ "${WIN_UPDATER_BIN:-}" != "${WIN_MSI}" ]]; then
+        upload_r2_file "desktop/latest-windows-x86_64.msi.sig" "${WIN_MSI}.sig"
+      fi
 
       upload_r2_file "desktop/latest.json" "${LATEST_JSON_PATH}"
       upload_r2_file "desktop/manifest.json" "${MANIFEST_JSON_PATH}"

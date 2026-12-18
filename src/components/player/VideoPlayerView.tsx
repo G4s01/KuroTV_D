@@ -502,6 +502,13 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
     };
   }, []);
 
+  // Auto-enter fullscreen on player mount if enabled in Appearance settings
+  React.useEffect(() => {
+    if (!isPipMode && AppStorage.getSettings().launchPlayerFullscreen) {
+      void setDesktopFullscreen(true).then((active) => setIsFullscreen(active));
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Cleanup on unmount (restores window fullscreen/PiP state & saves+flushes final progress safely)
   React.useEffect(() => {
     return () => {
@@ -573,13 +580,16 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
 
   const handleOpenExternal = React.useCallback(
     async (choice: 'auto' | 'mpv' | 'vlc' = 'auto') => {
-      const target = rawSourceRef.current?.url || playableUrl;
+      const target = isOffline
+        ? rawSourceRef.current?.url || playableUrl
+        : playableUrl || rawSourceRef.current?.url;
       if (!target) return;
+      const usingLocalProxy = !isOffline && target === playableUrl;
       try {
         videoRef.current?.pause();
         const res = await launchExternalPlayer({
           targetUrl: target,
-          referer: rawSourceRef.current?.referer,
+          referer: isOffline || usingLocalProxy ? undefined : rawSourceRef.current?.referer,
           title: `${animeDetail?.title || animeTitle} — EP ${episodeNumber}`,
           choice: choice === 'auto' ? AppStorage.getExternalPlayer() : choice,
         });
@@ -589,7 +599,7 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
         showTransientHud(msg.toUpperCase());
       }
     },
-    [playableUrl, animeDetail?.title, animeTitle, episodeNumber, showTransientHud]
+    [isOffline, playableUrl, animeDetail?.title, animeTitle, episodeNumber, showTransientHud]
   );
 
   const handleAniSkipAction = React.useCallback(() => {
@@ -615,6 +625,9 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
     if (isAnyModalOpen) return;
 
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.altKey || e.ctrlKey || e.metaKey) {
+        return;
+      }
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -869,7 +882,14 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
           userWantsPlaybackRef.current = false;
           setIsPlaying(false);
           setIsBuffering(false);
-          saveProgress(durationRef.current, durationRef.current, true, true);
+          if (durationRef.current > 0) {
+            currentTimeRef.current = durationRef.current;
+          }
+          if (AppStorage.getSettings().autoplayNext && nextEpisode) {
+            navigateToEpisode(nextEpisode, { markCurrentCompleted: true });
+          } else {
+            saveProgress(durationRef.current, durationRef.current, true, true);
+          }
         }}
         onError={() => {
           playerStatusRef.current = 'error';

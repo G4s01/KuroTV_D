@@ -11,6 +11,19 @@ export interface ExternalPlayerResult {
   playerName: string;
 }
 
+export interface DetectedExternalPlayers {
+  mpvPath: string | null;
+  vlcPath: string | null;
+}
+
+export async function detectExternalPlayers(): Promise<DetectedExternalPlayers> {
+  if (!isTauriRuntime()) {
+    return { mpvPath: null, vlcPath: null };
+  }
+  const { invoke } = await import('@tauri-apps/api/core');
+  return invoke<DetectedExternalPlayers>('detect_external_players');
+}
+
 export type LocalEpisodeResolver = (
   animeId: string,
   episodeNumber: number,
@@ -108,14 +121,22 @@ export async function setDesktopFullscreen(enabled: boolean): Promise<boolean> {
     }
     return enabled;
   }
-  const { invoke } = await import('@tauri-apps/api/core');
-  return invoke<boolean>('set_desktop_fullscreen', { enabled });
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    return await invoke<boolean>('set_desktop_fullscreen', { enabled });
+  } catch {
+    return enabled;
+  }
 }
 
 export async function setDesktopPipWindow(enabled: boolean): Promise<boolean> {
   if (!isTauriRuntime()) {
     return enabled;
   }
-  const { invoke } = await import('@tauri-apps/api/core');
-  return invoke<boolean>('set_desktop_pip_window', { enabled });
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    return await invoke<boolean>('set_desktop_pip_window', { enabled });
+  } catch {
+    return enabled;
+  }
 }

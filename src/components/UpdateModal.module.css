@@ -1,0 +1,114 @@
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(0, 0, 0, 0.82);
+}
+
+.dialog {
+  width: 100%;
+  max-width: 520px;
+  border-radius: 12px;
+  border: 1px solid var(--kuro-border, #2a2a2a);
+  background: var(--kuro-card, #0d0d0d);
+  color: var(--kuro-text, #ffffff);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.7);
+}
+
+.headerRow {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.titleGroup {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  font-family: var(--kuro-font-mono);
+}
+
+.versionRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.versionPill {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-family: var(--kuro-font-mono);
+  letter-spacing: 0.05em;
+}
+
+.currentVersion {
+  font-size: 11px;
+  color: var(--kuro-text-muted, #9ca3af);
+  font-family: var(--kuro-font-mono);
+}
+
+.notesBox {
+  margin: 0;
+  padding: 12px;
+  border-radius: 8px;
+  border: 1px solid var(--kuro-border, #2a2a2a);
+  background: var(--kuro-background, #000000);
+  color: var(--kuro-text-secondary, #d1d5db);
+  font-size: 11px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  max-height: 220px;
+  overflow-y: auto;
+  font-family: var(--kuro-font-mono);
+}
+
+.actionsRow {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.btnSecondary,
+.btnPrimary {
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  font-family: var(--kuro-font-mono);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.btnSecondary {
+  border: 1px solid var(--kuro-border, #2a2a2a);
+  background: var(--kuro-surface, #171717);
+  color: var(--kuro-text, #ffffff);
+}
+
+.btnPrimary {
+  border: 1px solid transparent;
+}

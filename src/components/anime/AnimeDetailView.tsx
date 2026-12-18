@@ -23,6 +23,7 @@ import { DownloadService, type DownloadStatus } from '@/services/downloads';
 import { animeDetailQueryOptions } from '@/services/queries';
 import { AppStorage } from '@/services/storage';
 import { buildAnimeShareUrl } from '@/services/sync/deep-link';
+import { useTheme } from '@/theme';
 import type { AnimeDetail, AnimeItem, Episode } from '@/types';
 import { AnimeControlsBar } from './AnimeControlsBar';
 import {
@@ -81,6 +82,7 @@ export const AnimeDetailView: React.FC<AnimeDetailViewProps> = ({
   onSelectAnime,
   onSelectGenre,
 }) => {
+  const { theme } = useTheme();
   const queryClient = useQueryClient();
   const layout = useResponsiveLayout();
   const scrollAreaRef = React.useRef<HTMLDivElement>(null);
@@ -663,8 +665,8 @@ export const AnimeDetailView: React.FC<AnimeDetailViewProps> = ({
             style={
               isFavorite
                 ? {
-                    borderColor: '#e50914',
-                    color: '#e50914',
+                    borderColor: theme.colors.primary,
+                    color: theme.colors.primary,
                   }
                 : undefined
             }
@@ -674,7 +676,7 @@ export const AnimeDetailView: React.FC<AnimeDetailViewProps> = ({
           >
             <Heart
               size={14}
-              fill={isFavorite ? '#e50914' : 'none'}
+              fill={isFavorite ? theme.colors.primary : 'none'}
               aria-hidden="true"
             />
             <span>{isFavorite ? 'NEI PREFERITI' : 'PREFERITI'}</span>

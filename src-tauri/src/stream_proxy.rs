@@ -10,7 +10,7 @@ use axum::extract::{Query, State};
 use axum::http::header::{
     ACCESS_CONTROL_ALLOW_HEADERS, ACCESS_CONTROL_ALLOW_METHODS, ACCESS_CONTROL_ALLOW_ORIGIN,
     ACCEPT_RANGES, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, COOKIE, ORIGIN, RANGE, REFERER,
-    USER_AGENT,
+    USER_AGENT, VARY,
 };
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -79,7 +79,18 @@ impl StreamProxyState {
             .unwrap_or_else(|_| default_download_dir.clone());
 
         let upstream_client = reqwest::Client::builder()
-            .redirect(Policy::limited(6))
+            .redirect(Policy::custom(move |attempt| {
+                if attempt.previous().len() >= 6 {
+                    return attempt.stop();
+                }
+                if validate_upstream_url(attempt.url().as_str(), allow_loopback_upstream).is_err() {
+                    return attempt.error(std::io::Error::new(
+                        std::io::ErrorKind::PermissionDenied,
+                        "Blocked redirect to disallowed upstream host",
+                    ));
+                }
+                attempt.follow()
+            }))
             .connect_timeout(Duration::from_secs(12))
             .build()
             .map_err(|e| format!("Failed to create proxy reqwest client: {e}"))?;
@@ -231,13 +242,16 @@ struct LocalFileQuery {
 
 fn cors_headers(origin_header: Option<&HeaderValue>) -> HeaderMap {
     let mut map = HeaderMap::new();
-    let allow_origin = origin_header
-        .and_then(|v| v.to_str().ok())
-        .filter(|orig| is_allowed_webview_origin(orig))
-        .unwrap_or("*");
+    map.insert(VARY, HeaderValue::from_static("Origin"));
 
-    if let Ok(val) = HeaderValue::from_str(allow_origin) {
-        map.insert(ACCESS_CONTROL_ALLOW_ORIGIN, val);
+    if let Some(allowed_origin) = origin_header
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|orig| is_allowed_webview_origin(orig))
+    {
+        if let Ok(val) = HeaderValue::from_str(allowed_origin) {
+            map.insert(ACCESS_CONTROL_ALLOW_ORIGIN, val);
+        }
     }
     map.insert(
         ACCESS_CONTROL_ALLOW_METHODS,
@@ -251,13 +265,29 @@ fn cors_headers(origin_header: Option<&HeaderValue>) -> HeaderMap {
 }
 
 fn is_allowed_webview_origin(origin: &str) -> bool {
-    let lower = origin.trim().to_ascii_lowercase();
-    lower.starts_with("http://localhost:")
-        || lower == "http://localhost"
-        || lower.starts_with("http://127.0.0.1:")
-        || lower.starts_with("tauri://")
-        || lower.starts_with("http://tauri.localhost")
-        || lower.starts_with("https://tauri.localhost")
+    let Ok(parsed) = Url::parse(origin.trim()) else {
+        return false;
+    };
+    if !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+        || (parsed.path() != "/" && !parsed.path().is_empty())
+    {
+        return false;
+    }
+
+    let scheme = parsed.scheme();
+    match parsed.host() {
+        Some(url::Host::Domain(host)) => {
+            let lower = host.to_ascii_lowercase();
+            (scheme == "http" && lower == "localhost")
+                || (scheme == "tauri" && lower == "localhost")
+                || ((scheme == "http" || scheme == "https") && lower == "tauri.localhost")
+        }
+        Some(url::Host::Ipv4(v4)) => scheme == "http" && v4.is_loopback(),
+        _ => false,
+    }
 }
 
 fn with_cors_response(status: StatusCode, body: impl Into<Body>, origin: Option<&HeaderValue>) -> Response {
@@ -273,7 +303,39 @@ fn with_cors_response(status: StatusCode, body: impl Into<Body>, origin: Option<
     resp
 }
 
-fn validate_upstream_url(raw: &str, allow_loopback: bool) -> Result<Url, StatusCode> {
+fn is_disallowed_ipv4(v4: std::net::Ipv4Addr) -> bool {
+    let octets = v4.octets();
+    let is_cgnat = octets[0] == 100 && (octets[1] & 0b1100_0000) == 64;
+    let is_zero_net = octets[0] == 0;
+    v4.is_loopback()
+        || v4.is_private()
+        || v4.is_link_local()
+        || v4.is_unspecified()
+        || v4.is_broadcast()
+        || v4.is_documentation()
+        || v4.is_multicast()
+        || is_cgnat
+        || is_zero_net
+}
+
+fn is_disallowed_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => is_disallowed_ipv4(v4),
+        IpAddr::V6(v6) => {
+            if let Some(mapped) = v6.to_ipv4_mapped() {
+                return is_disallowed_ipv4(mapped);
+            }
+            let seg0 = v6.segments()[0];
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_multicast()
+                || (seg0 & 0xfe00) == 0xfc00
+                || (seg0 & 0xffc0) == 0xfe80
+        }
+    }
+}
+
+pub(crate) fn validate_upstream_url(raw: &str, allow_loopback: bool) -> Result<Url, StatusCode> {
     let parsed = Url::parse(raw.trim()).map_err(|_| StatusCode::BAD_REQUEST)?;
     match parsed.scheme() {
         "http" | "https" => {}
@@ -281,23 +343,29 @@ fn validate_upstream_url(raw: &str, allow_loopback: bool) -> Result<Url, StatusC
     }
 
     if !allow_loopback {
-        if let Some(host) = parsed.host_str() {
-            let lower = host.to_ascii_lowercase();
-            if lower == "localhost" || lower == "169.254.169.254" || lower.ends_with(".localhost") {
-                return Err(StatusCode::FORBIDDEN);
-            }
-            if let Ok(ip) = lower.trim_matches(|c| c == '[' || c == ']').parse::<IpAddr>() {
-                if ip.is_loopback() || ip.is_unspecified() {
+        match parsed.host() {
+            Some(url::Host::Ipv4(v4)) => {
+                if is_disallowed_ipv4(v4) {
                     return Err(StatusCode::FORBIDDEN);
                 }
-                if let IpAddr::V4(v4) = ip {
-                    if v4.is_link_local() {
-                        return Err(StatusCode::FORBIDDEN);
-                    }
+            }
+            Some(url::Host::Ipv6(v6)) => {
+                if is_disallowed_ip(IpAddr::V6(v6)) {
+                    return Err(StatusCode::FORBIDDEN);
                 }
             }
-        } else {
-            return Err(StatusCode::BAD_REQUEST);
+            Some(url::Host::Domain(domain)) => {
+                let lower = domain.trim_end_matches('.').to_ascii_lowercase();
+                if lower == "localhost"
+                    || lower.ends_with(".localhost")
+                    || lower == "metadata.google.internal"
+                    || lower.ends_with(".local")
+                    || lower.ends_with(".internal")
+                {
+                    return Err(StatusCode::FORBIDDEN);
+                }
+            }
+            None => return Err(StatusCode::BAD_REQUEST),
         }
     }
 
@@ -899,6 +967,21 @@ fn find_on_path(binary: &str) -> Option<PathBuf> {
     None
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DetectedExternalPlayers {
+    pub mpv_path: Option<String>,
+    pub vlc_path: Option<String>,
+}
+
+#[tauri::command]
+pub fn detect_external_players() -> DetectedExternalPlayers {
+    DetectedExternalPlayers {
+        mpv_path: find_player_executable("mpv").map(|(_, path)| path.to_string_lossy().to_string()),
+        vlc_path: find_player_executable("vlc").map(|(_, path)| path.to_string_lossy().to_string()),
+    }
+}
+
 #[tauri::command]
 pub fn get_stream_proxy_info(state: TauriState<'_, StreamProxyState>) -> StreamProxyInfo {
     state.info()
@@ -1152,5 +1235,84 @@ seg-001.ts
 
         upstream_task.abort();
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn detect_external_players_returns_serializable_paths() {
+        let detected = detect_external_players();
+        if let Some(mpv) = detected.mpv_path {
+            assert!(Path::new(&mpv).exists());
+        }
+        if let Some(vlc) = detected.vlc_path {
+            assert!(Path::new(&vlc).exists());
+        }
+    }
+
+    #[test]
+    fn cors_headers_allow_only_trusted_webview_origins_and_never_wildcard() {
+        for trusted in [
+            "http://localhost:1420",
+            "http://127.0.0.1:5173",
+            "tauri://localhost",
+            "http://tauri.localhost",
+            "https://tauri.localhost",
+        ] {
+            let hdr = HeaderValue::from_static(trusted);
+            let cors = cors_headers(Some(&hdr));
+            assert_eq!(
+                cors.get(ACCESS_CONTROL_ALLOW_ORIGIN).and_then(|v| v.to_str().ok()),
+                Some(trusted)
+            );
+            assert_eq!(cors.get(VARY).and_then(|v| v.to_str().ok()), Some("Origin"));
+        }
+
+        for untrusted in [
+            "https://evil.example",
+            "http://tauri.localhost.evil.com",
+            "https://tauri.localhost.attacker.org",
+            "http://localhost@evil.com",
+            "http://localhost:1420/path",
+        ] {
+            let hdr = HeaderValue::from_str(untrusted).unwrap();
+            let cors = cors_headers(Some(&hdr));
+            assert!(
+                cors.get(ACCESS_CONTROL_ALLOW_ORIGIN).is_none(),
+                "untrusted origin {untrusted} must not receive ACAO"
+            );
+            assert_eq!(cors.get(VARY).and_then(|v| v.to_str().ok()), Some("Origin"));
+        }
+
+        let no_origin = cors_headers(None);
+        assert!(no_origin.get(ACCESS_CONTROL_ALLOW_ORIGIN).is_none());
+        assert_eq!(no_origin.get(VARY).and_then(|v| v.to_str().ok()), Some("Origin"));
+    }
+
+    #[test]
+    fn validate_upstream_url_blocks_ssrf_and_allows_public_streams() {
+        for blocked in [
+            "http://127.0.0.1/secret",
+            "http://localhost:8080/a",
+            "http://sub.localhost/a",
+            "http://10.0.0.5/internal",
+            "http://172.16.4.2/internal",
+            "http://192.168.1.1/admin",
+            "http://169.254.169.254/latest/meta-data/",
+            "http://100.64.0.1/cgnat",
+            "http://0x7f000001/hex-loopback",
+            "http://[::1]/v6-loopback",
+            "http://[fc00::1]/ula",
+            "http://[fe80::1]/link-local",
+            "http://[::ffff:127.0.0.1]/v4-mapped",
+            "http://metadata.google.internal/computeMetadata/v1/",
+            "file:///etc/passwd",
+        ] {
+            assert!(
+                validate_upstream_url(blocked, false).is_err(),
+                "expected SSRF target to be blocked: {blocked}"
+            );
+        }
+
+        assert!(validate_upstream_url("https://cdn.example.com/stream/ep1.mp4", false).is_ok());
+        assert!(validate_upstream_url("http://127.0.0.1:9999/master.m3u8", true).is_ok());
     }
 }

@@ -565,6 +565,7 @@ class DownloadManager {
       return { ...existing };
     }
 
+    const normalizedServerId = preferredServerId?.trim() || '9';
     const item: DownloadItem = {
       id,
       animeId: anime.id,
@@ -575,15 +576,13 @@ class DownloadManager {
       fileUri: this.getDownloadFileUri(anime.id, episode.number),
       remoteUrl: episode.videoUrl || '',
       format: 'mp4',
+      preferredServerId: normalizedServerId,
       totalBytes: 0,
       downloadedBytes: 0,
       progress: 0,
       status: 'queued',
       createdAt: Date.now(),
     };
-
-    // Preserve preferred server hint via temporary property if needed
-    void preferredServerId;
 
     this.items.set(id, item);
     this.saveCatalog();
@@ -598,7 +597,7 @@ class DownloadManager {
     preferredServerId = '9'
   ): Promise<number> {
     let queuedCount = 0;
-    void preferredServerId;
+    const normalizedServerId = preferredServerId?.trim() || '9';
 
     const baseTime = Date.now();
     for (const ep of episodes) {
@@ -623,6 +622,7 @@ class DownloadManager {
         fileUri: this.getDownloadFileUri(anime.id, ep.number),
         remoteUrl: ep.videoUrl || '',
         format: 'mp4',
+        preferredServerId: normalizedServerId,
         totalBytes: 0,
         downloadedBytes: 0,
         progress: 0,
@@ -863,7 +863,8 @@ class DownloadManager {
   private async resolveDirectMp4Source(
     animeId: string,
     episodeNumber: number,
-    existingUrl?: string
+    existingUrl?: string,
+    preferredServerId?: string
   ): Promise<{ url: string; headers: Record<string, string> }> {
     if (existingUrl && !existingUrl.toLowerCase().includes('.m3u8')) {
       return { url: existingUrl, headers: {} };
@@ -875,41 +876,43 @@ class DownloadManager {
       throw new Error('Episodio non trovato nel catalogo');
     }
 
-    const primarySource = await AnimeWorldScraper.resolveEpisodeVideo(matchedEp, '9');
-    const primaryUrl =
-      primarySource?.qualities?.[0]?.url || primarySource?.url || '';
-    const primaryIsHls =
-      primarySource?.format === 'hls' ||
-      primaryUrl.toLowerCase().includes('.m3u8');
+    const targetServerId = preferredServerId?.trim() || '9';
+    const triedServerIds = new Set<string>();
+    const candidates: Array<{ id: string; episode: Episode }> = [];
 
-    if (primarySource && primaryUrl && !primaryIsHls) {
-      return {
-        url: primaryUrl,
-        headers: primarySource.headers || {},
-      };
+    const pushCandidate = (serverId: string) => {
+      if (!serverId || triedServerIds.has(serverId)) return;
+      triedServerIds.add(serverId);
+      const matchedSrv = (matchedEp.servers || []).find((srv) => srv.id === serverId);
+      candidates.push({
+        id: serverId,
+        episode: matchedSrv?.dataId
+          ? { ...matchedEp, dataId: matchedSrv.dataId }
+          : matchedEp,
+      });
+    };
+
+    pushCandidate(targetServerId);
+    if (targetServerId !== '9') {
+      pushCandidate('9');
+    }
+    for (const srv of matchedEp.servers || []) {
+      pushCandidate(srv.id);
     }
 
-    // Search alternate servers for MP4 stream
-    const altServers = (matchedEp.servers || []).filter(
-      (srv) => srv.id !== (primarySource?.serverId || '9')
-    );
-
-    for (const alt of altServers) {
-      const candidateEp: Episode = {
-        ...matchedEp,
-        dataId: alt.dataId || matchedEp.dataId,
-      };
-      const altSource = await AnimeWorldScraper.resolveEpisodeVideo(
-        candidateEp,
-        alt.id
+    for (const candidate of candidates) {
+      const source = await AnimeWorldScraper.resolveEpisodeVideo(
+        candidate.episode,
+        candidate.id
       );
-      const altUrl = altSource?.qualities?.[0]?.url || altSource?.url || '';
-      const altIsHls =
-        altSource?.format === 'hls' || altUrl.toLowerCase().includes('.m3u8');
-      if (altSource && altUrl && !altIsHls) {
+      const resolvedUrl = source?.qualities?.[0]?.url || source?.url || '';
+      const isHls =
+        source?.format === 'hls' || resolvedUrl.toLowerCase().includes('.m3u8');
+
+      if (source && resolvedUrl && !isHls) {
         return {
-          url: altUrl,
-          headers: altSource.headers || {},
+          url: resolvedUrl,
+          headers: source.headers || {},
         };
       }
     }
@@ -947,7 +950,8 @@ class DownloadManager {
       const resolved = await this.resolveDirectMp4Source(
         item.animeId,
         item.episodeNumber,
-        item.remoteUrl
+        item.remoteUrl,
+        item.preferredServerId
       );
       if (wasInterrupted()) {
         if (this.hasQueuedDownloads()) nextQueueDelayMs = 150;

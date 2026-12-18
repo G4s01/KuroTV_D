@@ -17,7 +17,7 @@ use tokio_util::sync::CancellationToken;
 use url::Url;
 
 use crate::http_client::{SharedCookieJar, DEFAULT_DESKTOP_USER_AGENT};
-use crate::stream_proxy::StreamProxyState;
+use crate::stream_proxy::{validate_upstream_url, StreamProxyState};
 
 pub const MIN_VALID_VIDEO_BYTES: u64 = 16_384;
 const PROGRESS_THROTTLE_MS: u128 = 180;
@@ -34,6 +34,7 @@ pub struct DownloadState {
     http_client: reqwest::Client,
     cookie_jar: Arc<Mutex<SharedCookieJar>>,
     active_transfers: Arc<Mutex<HashMap<String, ActiveTransferControl>>>,
+    allow_loopback_upstream: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -118,13 +119,15 @@ pub fn sanitize_filename(name: &str) -> String {
     }
 }
 
-fn validate_download_url(raw_url: &str) -> Result<Url, String> {
-    let parsed = Url::parse(raw_url.trim())
-        .map_err(|e| format!("URL download non valido: {e}"))?;
-    match parsed.scheme() {
-        "http" | "https" => Ok(parsed),
-        other => Err(format!("Schema URL non consentito per download: {other}")),
-    }
+fn validate_download_url(raw_url: &str, allow_loopback: bool) -> Result<Url, String> {
+    validate_upstream_url(raw_url, allow_loopback).map_err(|status| {
+        if status == StatusCode::FORBIDDEN {
+            "Host URL non consentito per il download (indirizzo privato o locale bloccato)"
+                .to_string()
+        } else {
+            "URL download o schema non valido (richiesto http/https)".to_string()
+        }
+    })
 }
 
 pub fn resolve_download_root(
@@ -269,6 +272,22 @@ impl DownloadState {
         default_dir: PathBuf,
         cookie_jar: Arc<Mutex<SharedCookieJar>>,
     ) -> Result<Self, String> {
+        Self::new_with_options(default_dir, cookie_jar, false)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn new_for_tests(
+        default_dir: PathBuf,
+        cookie_jar: Arc<Mutex<SharedCookieJar>>,
+    ) -> Result<Self, String> {
+        Self::new_with_options(default_dir, cookie_jar, true)
+    }
+
+    fn new_with_options(
+        default_dir: PathBuf,
+        cookie_jar: Arc<Mutex<SharedCookieJar>>,
+        allow_loopback_upstream: bool,
+    ) -> Result<Self, String> {
         std::fs::create_dir_all(&default_dir).map_err(|e| {
             format!(
                 "Impossibile creare cartella predefinita download {}: {e}",
@@ -279,7 +298,18 @@ impl DownloadState {
         let canonical_default = std::fs::canonicalize(&default_dir).unwrap_or(default_dir);
 
         let http_client = reqwest::Client::builder()
-            .redirect(Policy::limited(8))
+            .redirect(Policy::custom(move |attempt| {
+                if attempt.previous().len() >= 8 {
+                    return attempt.stop();
+                }
+                if validate_upstream_url(attempt.url().as_str(), allow_loopback_upstream).is_err() {
+                    return attempt.error(std::io::Error::new(
+                        std::io::ErrorKind::PermissionDenied,
+                        "Blocked download redirect to disallowed upstream host",
+                    ));
+                }
+                attempt.follow()
+            }))
             .connect_timeout(Duration::from_secs(15))
             .build()
             .map_err(|e| format!("Impossibile inizializzare reqwest downloader: {e}"))?;
@@ -289,6 +319,7 @@ impl DownloadState {
             http_client,
             cookie_jar,
             active_transfers: Arc::new(Mutex::new(HashMap::new())),
+            allow_loopback_upstream,
         })
     }
 
@@ -399,7 +430,7 @@ impl DownloadState {
     where
         F: FnMut(DownloadProgressEventPayload) + Send,
     {
-        let _parsed_url = validate_download_url(&req.url)?;
+        let _parsed_url = validate_download_url(&req.url, self.allow_loopback_upstream)?;
         let root_dir = resolve_download_root(&self.default_dir, req.custom_dir.as_deref())?;
         let (_anime_dir, final_path, part_path) =
             resolve_episode_paths(&root_dir, &req.anime_id, req.episode_number)?;
@@ -879,7 +910,7 @@ mod tests {
         ));
         let default_dir = base_tmp.join("downloads");
         let jar = Arc::new(Mutex::new(SharedCookieJar::new()));
-        let state = DownloadState::new(default_dir.clone(), jar).expect("download state");
+        let state = DownloadState::new_for_tests(default_dir.clone(), jar).expect("download state");
 
         // Build deterministic 32 KiB mock MP4 payload
         let mut mp4_bytes = vec![b'\x00', 0x00, 0x00, 0x20, b'f', b't', b'y', b'p'];
@@ -993,6 +1024,44 @@ mod tests {
             resolve_episode_paths(&default_dir, "solo-leveling", 2).expect("ep2 paths");
         assert!(!ep2_final.exists());
         assert!(!ep2_part.exists());
+
+        let _ = std::fs::remove_dir_all(&base_tmp);
+    }
+
+    #[tokio::test]
+    async fn download_blocks_private_loopback_and_disallowed_schemes() {
+        let base_tmp = std::env::temp_dir().join(format!(
+            "kurotv_dl_ssrf_test_{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        let default_dir = base_tmp.join("downloads");
+        let jar = Arc::new(Mutex::new(SharedCookieJar::new()));
+        let state = DownloadState::new(default_dir, jar).expect("download state");
+
+        for blocked in [
+            "http://127.0.0.1:8080/ep.mp4",
+            "http://localhost/ep.mp4",
+            "http://169.254.169.254/latest/meta-data/",
+            "http://10.0.0.5/ep.mp4",
+            "http://192.168.1.10/ep.mp4",
+            "file:///etc/passwd",
+            "ftp://example.com/ep.mp4",
+        ] {
+            let res = state
+                .execute_transfer(
+                    StartDownloadRequest {
+                        id: "ssrf-test".to_string(),
+                        anime_id: "ssrf-test".to_string(),
+                        episode_number: 1,
+                        url: blocked.to_string(),
+                        headers: None,
+                        custom_dir: None,
+                    },
+                    |_| {},
+                )
+                .await;
+            assert!(res.is_err(), "expected {blocked} to be blocked");
+        }
 
         let _ = std::fs::remove_dir_all(&base_tmp);
     }

@@ -1,0 +1,578 @@
+name: Release KuroTV Desktop
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to publish or update (defaults to v<package.json version>)'
+        required: false
+        type: string
+      publish_release:
+        description: 'Create/update GitHub Release and sync Cloudflare R2 (when configured)'
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  pre-release-checks:
+    name: Pre-Release Quality Gate
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache Rust build artifacts
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install Linux Tauri system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libssl-dev
+
+      - name: Install frontend & worker dependencies
+        run: |
+          npm ci
+          npm --prefix workers/kuro-tv ci
+
+      - name: Verify Cloudflare Worker & Frontend TypeScript
+        run: |
+          npm --prefix workers/kuro-tv run typecheck
+          npm run typecheck
+          npm test
+          npm run build
+
+      - name: Verify Rust backend (clippy + tests)
+        run: |
+          cargo check --manifest-path src-tauri/Cargo.toml
+          cargo clippy --manifest-path src-tauri/Cargo.toml -- -D warnings
+          cargo test --manifest-path src-tauri/Cargo.toml
+
+  build-desktop:
+    name: Build Desktop (${{ matrix.platform }})
+    needs: pre-release-checks
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux
+            os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            bundles: appimage,deb,rpm
+          - platform: windows
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            bundles: nsis,msi
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install Rust toolchain (${{ matrix.target }})
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache Rust build artifacts
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install Linux bundling dependencies
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libssl-dev \
+            rpm
+
+      - name: Install Node dependencies
+        run: npm ci
+
+      - name: Build Tauri v2 bundles & updater signatures (Linux)
+        if: matrix.platform == 'linux'
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          TAURI_SIGNING_PUBLIC_KEY: ${{ secrets.TAURI_SIGNING_PUBLIC_KEY }}
+          VITE_UPDATE_MANIFEST_URL: ${{ vars.VITE_UPDATE_MANIFEST_URL || 'https://kuro-tv.g4s01.workers.dev/desktop/latest.json' }}
+          VITE_OTA_TOKEN: ${{ secrets.OTA_SECRET_TOKEN }}
+          VITE_KURO_TV_SECRET_TOKEN: ${{ secrets.OTA_SECRET_TOKEN }}
+          VITE_MAL_CLIENT_ID: ${{ vars.VITE_MAL_CLIENT_ID || '' }}
+          TARGET_TRIPLE: ${{ matrix.target }}
+          BUNDLES: ${{ matrix.bundles }}
+          IS_TAG_RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') }}
+        run: |
+          set -euo pipefail
+          OVERRIDE_CONF="${RUNNER_TEMP}/tauri-override.json"
+          if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
+            if [ "${IS_TAG_RELEASE}" = "true" ]; then
+              echo "::error::TAURI_SIGNING_PRIVATE_KEY secret is required for tagged releases."
+              exit 1
+            fi
+            echo "::warning::TAURI_SIGNING_PRIVATE_KEY not configured; disabling updater artifact signing for manual build."
+            echo '{"bundle":{"createUpdaterArtifacts":false}}' > "${OVERRIDE_CONF}"
+          else
+            if [ -z "${TAURI_SIGNING_PUBLIC_KEY:-}" ]; then
+              echo "::error::TAURI_SIGNING_PUBLIC_KEY secret is required whenever TAURI_SIGNING_PRIVATE_KEY is configured."
+              exit 1
+            fi
+            export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}"
+            node -e '
+              const fs = require("fs");
+              const updater = { pubkey: process.env.TAURI_SIGNING_PUBLIC_KEY.trim() };
+              const url = (process.env.VITE_UPDATE_MANIFEST_URL || "").trim();
+              if (url) updater.endpoints = [url];
+              fs.writeFileSync(process.argv[1], JSON.stringify({ plugins: { updater } }));
+            ' "${OVERRIDE_CONF}"
+          fi
+          npx tauri build --ci --target "${TARGET_TRIPLE}" --bundles "${BUNDLES}" --config "${OVERRIDE_CONF}"
+
+      - name: Build Tauri v2 bundles & updater signatures (Windows)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          TAURI_SIGNING_PUBLIC_KEY: ${{ secrets.TAURI_SIGNING_PUBLIC_KEY }}
+          VITE_UPDATE_MANIFEST_URL: ${{ vars.VITE_UPDATE_MANIFEST_URL || 'https://kuro-tv.g4s01.workers.dev/desktop/latest.json' }}
+          VITE_OTA_TOKEN: ${{ secrets.OTA_SECRET_TOKEN }}
+          VITE_KURO_TV_SECRET_TOKEN: ${{ secrets.OTA_SECRET_TOKEN }}
+          VITE_MAL_CLIENT_ID: ${{ vars.VITE_MAL_CLIENT_ID || '' }}
+          TARGET_TRIPLE: ${{ matrix.target }}
+          BUNDLES: ${{ matrix.bundles }}
+          IS_TAG_RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') }}
+        run: |
+          $overrideConf = Join-Path $env:RUNNER_TEMP "tauri-override.json"
+          if ([string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY)) {
+            if ($env:IS_TAG_RELEASE -eq 'true') {
+              Write-Error "TAURI_SIGNING_PRIVATE_KEY secret is required for tagged releases."
+              exit 1
+            }
+            Write-Warning "TAURI_SIGNING_PRIVATE_KEY not configured; disabling updater artifact signing for manual build."
+            '{"bundle":{"createUpdaterArtifacts":false}}' | Set-Content -Path $overrideConf -Encoding utf8
+          } else {
+            if ([string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PUBLIC_KEY)) {
+              Write-Error "TAURI_SIGNING_PUBLIC_KEY secret is required whenever TAURI_SIGNING_PRIVATE_KEY is configured."
+              exit 1
+            }
+            node -e '
+              const fs = require("fs");
+              const updater = { pubkey: process.env.TAURI_SIGNING_PUBLIC_KEY.trim() };
+              const url = (process.env.VITE_UPDATE_MANIFEST_URL || "").trim();
+              if (url) updater.endpoints = [url];
+              fs.writeFileSync(process.argv[1], JSON.stringify({ plugins: { updater } }));
+            ' $overrideConf
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          npx tauri build --ci --target $env:TARGET_TRIPLE --bundles $env:BUNDLES --config $overrideConf
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Stage Linux artifacts
+        if: matrix.platform == 'linux'
+        shell: bash
+        env:
+          TARGET_TRIPLE: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          BUNDLE_ROOT="src-tauri/target/${TARGET_TRIPLE}/release/bundle"
+          OUT_DIR="staging/linux"
+          mkdir -p "${OUT_DIR}"
+          find "${BUNDLE_ROOT}" -maxdepth 3 -type f \( \
+            -name '*.AppImage' -o \
+            -name '*.AppImage.sig' -o \
+            -name '*.AppImage.tar.gz' -o \
+            -name '*.AppImage.tar.gz.sig' -o \
+            -name '*.deb' -o \
+            -name '*.deb.sig' -o \
+            -name '*.rpm' -o \
+            -name '*.rpm.sig' \
+          \) -exec cp -v {} "${OUT_DIR}/" \;
+          ls -la "${OUT_DIR}"
+
+      - name: Stage Windows artifacts
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        env:
+          TARGET_TRIPLE: ${{ matrix.target }}
+        run: |
+          $bundleRoot = "src-tauri/target/$env:TARGET_TRIPLE/release/bundle"
+          $outDir = "staging/windows"
+          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+          Get-ChildItem -Path $bundleRoot -Recurse -File | Where-Object {
+            $_.Name -like '*.exe' -or
+            $_.Name -like '*.exe.sig' -or
+            $_.Name -like '*.msi' -or
+            $_.Name -like '*.msi.sig' -or
+            $_.Name -like '*.nsis.zip' -or
+            $_.Name -like '*.nsis.zip.sig'
+          } | ForEach-Object {
+            Copy-Item $_.FullName -Destination $outDir -Force
+          }
+          Get-ChildItem -Path $outDir
+
+      - name: Upload ${{ matrix.platform }} build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: kurotv-d-${{ matrix.platform }}
+          path: staging/${{ matrix.platform }}/
+          if-no-files-found: error
+          retention-days: 14
+
+  publish-release:
+    name: Generate OTA Manifest & Publish Release
+    needs: [pre-release-checks, build-desktop]
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install Node dependencies (scripts & TypeScript parser)
+        run: npm ci
+
+      - name: Download Linux & Windows build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: ci-artifacts
+
+      - name: Generate unified latest.json, manifest.json & release assets
+        shell: bash
+        env:
+          OTA_WORKER_URL: ${{ vars.OTA_WORKER_URL || 'https://kuro-tv.g4s01.workers.dev' }}
+          INPUT_TAG: ${{ github.event.inputs.tag || '' }}
+          REF_NAME: ${{ github.ref_name }}
+          EVENT_NAME: ${{ github.event_name }}
+          IS_TAG_REF: ${{ startsWith(github.ref, 'refs/tags/v') }}
+        run: |
+          set -euo pipefail
+          node - <<'EOF'
+          const fs = require("fs");
+          const path = require("path");
+          const crypto = require("crypto");
+          const ts = require("typescript");
+
+          const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+          const version = pkg.version;
+          if (process.env.IS_TAG_REF === "true" && process.env.REF_NAME !== `v${version}`) {
+            throw new Error(`Tag ${process.env.REF_NAME} does not match package.json version v${version}`);
+          }
+          const workerBase = (process.env.OTA_WORKER_URL || "https://kuro-tv.g4s01.workers.dev").replace(/\/+$/, "");
+
+          // Load CURRENT_CHANGELOG from src/constants/changelog.ts cleanly via TypeScript transpiler
+          let releaseNotes = `KuroTV Desktop v${version}`;
+          const changelogPath = "src/constants/changelog.ts";
+          if (fs.existsSync(changelogPath)) {
+            const rawTs = fs.readFileSync(changelogPath, "utf8");
+            const compiled = ts.transpileModule(rawTs, {
+              compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+            }).outputText;
+            const mod = { exports: {} };
+            const fn = new Function("exports", "module", compiled);
+            fn(mod.exports, mod);
+            const cur = mod.exports.CURRENT_CHANGELOG;
+            if (cur) {
+              releaseNotes = (cur.releaseNotes && String(cur.releaseNotes).trim()) ||
+                (Array.isArray(cur.highlights) ? cur.highlights.map((h) => `- ${h}`).join("\n") : releaseNotes);
+            }
+          }
+
+          const findFirst = (dir, predicate) => {
+            if (!fs.existsSync(dir)) return "";
+            const files = fs.readdirSync(dir).sort();
+            const hit = files.find(predicate);
+            return hit ? path.join(dir, hit) : "";
+          };
+
+          const linuxDir = "ci-artifacts/kurotv-d-linux";
+          const winDir = "ci-artifacts/kurotv-d-windows";
+
+          const linuxTar = findFirst(linuxDir, (f) => f.endsWith(".AppImage.tar.gz"));
+          const linuxAppImage = findFirst(linuxDir, (f) => f.endsWith(".AppImage"));
+          const linuxUpdater = linuxTar || linuxAppImage;
+          const linuxSig = linuxUpdater && fs.existsSync(`${linuxUpdater}.sig`) ? `${linuxUpdater}.sig` : "";
+          const linuxDeb = findFirst(linuxDir, (f) => f.endsWith(".deb"));
+          const linuxRpm = findFirst(linuxDir, (f) => f.endsWith(".rpm"));
+
+          const winNsisZip = findFirst(winDir, (f) => f.endsWith(".nsis.zip"));
+          const winExe = findFirst(winDir, (f) => f.endsWith("-setup.exe") || f.endsWith(".exe"));
+          const winMsi = findFirst(winDir, (f) => f.endsWith(".msi"));
+          const winUpdater = winNsisZip || winExe || winMsi;
+          const winSig = winUpdater && fs.existsSync(`${winUpdater}.sig`) ? `${winUpdater}.sig` : "";
+
+          const sha256Of = (p) => {
+            if (!p || !fs.existsSync(p)) return "";
+            return crypto.createHash("sha256").update(fs.readFileSync(p)).digest("hex");
+          };
+          const sizeOf = (p) => (p && fs.existsSync(p) ? fs.statSync(p).size : 0);
+          const sigOf = (p) => (p && fs.existsSync(p) ? fs.readFileSync(p, "utf8").trim() : "");
+
+          const platforms = {};
+          const manifestPlatforms = {};
+          const isoDate = new Date().toISOString();
+
+          if (linuxUpdater && fs.existsSync(linuxUpdater)) {
+            const ext = linuxUpdater.endsWith(".tar.gz") ? ".AppImage.tar.gz" : ".AppImage";
+            const targetName = `latest-linux-x86_64${ext}`;
+            const sigStr = sigOf(linuxSig);
+            platforms["linux-x86_64"] = {
+              signature: sigStr,
+              url: `${workerBase}/desktop/${targetName}`,
+            };
+            if (ext === ".AppImage") {
+              platforms["linux-x86_64-appimage"] = {
+                signature: sigStr,
+                url: `${workerBase}/desktop/${targetName}`,
+              };
+            }
+            if (linuxDeb && fs.existsSync(`${linuxDeb}.sig`)) {
+              platforms["linux-x86_64-deb"] = {
+                signature: sigOf(`${linuxDeb}.sig`),
+                url: `${workerBase}/desktop/latest-linux-x86_64.deb`,
+              };
+            }
+            if (linuxRpm && fs.existsSync(`${linuxRpm}.sig`)) {
+              platforms["linux-x86_64-rpm"] = {
+                signature: sigOf(`${linuxRpm}.sig`),
+                url: `${workerBase}/desktop/latest-linux-x86_64.rpm`,
+              };
+            }
+            manifestPlatforms["linux-x86_64"] = {
+              url: `${workerBase}/desktop/${targetName}`,
+              signature: sigStr,
+              sha256: sha256Of(linuxUpdater),
+              size: sizeOf(linuxUpdater),
+              installers: {
+                appimage: linuxAppImage ? `${workerBase}/desktop/latest-linux-x86_64.AppImage` : undefined,
+                deb: linuxDeb ? `${workerBase}/desktop/latest-linux-x86_64.deb` : undefined,
+                rpm: linuxRpm ? `${workerBase}/desktop/latest-linux-x86_64.rpm` : undefined,
+              },
+            };
+          }
+
+          if (winUpdater && fs.existsSync(winUpdater)) {
+            const ext = winUpdater.endsWith(".nsis.zip")
+              ? ".nsis.zip"
+              : winUpdater.endsWith(".msi")
+                ? ".msi"
+                : ".exe";
+            const targetName = `latest-windows-x86_64${ext}`;
+            const sigStr = sigOf(winSig);
+            platforms["windows-x86_64"] = {
+              signature: sigStr,
+              url: `${workerBase}/desktop/${targetName}`,
+            };
+            if (ext === ".exe" && winExe && fs.existsSync(`${winExe}.sig`)) {
+              platforms["windows-x86_64-nsis"] = {
+                signature: sigOf(`${winExe}.sig`),
+                url: `${workerBase}/desktop/latest-windows-x86_64.exe`,
+              };
+            }
+            if (winMsi && fs.existsSync(`${winMsi}.sig`)) {
+              platforms["windows-x86_64-msi"] = {
+                signature: sigOf(`${winMsi}.sig`),
+                url: `${workerBase}/desktop/latest-windows-x86_64.msi`,
+              };
+            }
+            manifestPlatforms["windows-x86_64"] = {
+              url: `${workerBase}/desktop/${targetName}`,
+              signature: sigStr,
+              sha256: sha256Of(winUpdater),
+              size: sizeOf(winUpdater),
+              installers: {
+                exe: winExe ? `${workerBase}/desktop/latest-windows-x86_64.exe` : undefined,
+                msi: winMsi ? `${workerBase}/desktop/latest-windows-x86_64.msi` : undefined,
+              },
+            };
+          }
+
+          const otaDir = "dist/ota";
+          const ghDir = "dist/gh-release";
+          fs.mkdirSync(otaDir, { recursive: true });
+          fs.mkdirSync(ghDir, { recursive: true });
+
+          const latestJson = { version, notes: releaseNotes.trim(), pub_date: isoDate, platforms };
+          const manifestJson = {
+            version,
+            releaseNotes: releaseNotes.trim(),
+            publishedAt: isoDate,
+            mandatory: false,
+            platforms: manifestPlatforms,
+          };
+
+          fs.writeFileSync(path.join(otaDir, "latest.json"), JSON.stringify(latestJson, null, 2) + "\n");
+          fs.writeFileSync(path.join(otaDir, "manifest.json"), JSON.stringify(manifestJson, null, 2) + "\n");
+          fs.writeFileSync(path.join(otaDir, "RELEASE_NOTES.md"), releaseNotes.trim() + "\n");
+
+          const copyTo = (src, destDir, destName) => {
+            if (src && fs.existsSync(src)) {
+              fs.copyFileSync(src, path.join(destDir, destName));
+            }
+          };
+
+          // Standardized GitHub Release asset filenames
+          copyTo(linuxAppImage, ghDir, `KuroTV_D-v${version}-linux-x86_64.AppImage`);
+          copyTo(linuxDeb, ghDir, `KuroTV_D-v${version}-linux-amd64.deb`);
+          copyTo(linuxDeb && `${linuxDeb}.sig`, ghDir, `KuroTV_D-v${version}-linux-amd64.deb.sig`);
+          copyTo(linuxRpm, ghDir, `KuroTV_D-v${version}-linux-x86_64.rpm`);
+          copyTo(linuxRpm && `${linuxRpm}.sig`, ghDir, `KuroTV_D-v${version}-linux-x86_64.rpm.sig`);
+          if (linuxTar) {
+            copyTo(linuxTar, ghDir, `KuroTV_D-v${version}-linux-x86_64.AppImage.tar.gz`);
+            copyTo(`${linuxTar}.sig`, ghDir, `KuroTV_D-v${version}-linux-x86_64.AppImage.tar.gz.sig`);
+          } else if (linuxAppImage) {
+            copyTo(`${linuxAppImage}.sig`, ghDir, `KuroTV_D-v${version}-linux-x86_64.AppImage.sig`);
+          }
+
+          copyTo(winExe, ghDir, `KuroTV_D-v${version}-windows-x86_64-setup.exe`);
+          copyTo(winExe && `${winExe}.sig`, ghDir, `KuroTV_D-v${version}-windows-x86_64-setup.exe.sig`);
+          copyTo(winMsi, ghDir, `KuroTV_D-v${version}-windows-x86_64.msi`);
+          copyTo(winMsi && `${winMsi}.sig`, ghDir, `KuroTV_D-v${version}-windows-x86_64.msi.sig`);
+          if (winNsisZip) {
+            copyTo(winNsisZip, ghDir, `KuroTV_D-v${version}-windows-x86_64.nsis.zip`);
+            copyTo(`${winNsisZip}.sig`, ghDir, `KuroTV_D-v${version}-windows-x86_64.nsis.zip.sig`);
+          }
+
+          copyTo(path.join(otaDir, "latest.json"), ghDir, "latest.json");
+          copyTo(path.join(otaDir, "manifest.json"), ghDir, "manifest.json");
+
+          // Canonical R2 keys staged under dist/ota/r2/
+          const r2Dir = path.join(otaDir, "r2");
+          fs.mkdirSync(r2Dir, { recursive: true });
+          copyTo(linuxAppImage, r2Dir, "latest-linux-x86_64.AppImage");
+          copyTo(linuxAppImage && `${linuxAppImage}.sig`, r2Dir, "latest-linux-x86_64.AppImage.sig");
+          copyTo(linuxTar, r2Dir, "latest-linux-x86_64.AppImage.tar.gz");
+          copyTo(linuxTar && `${linuxTar}.sig`, r2Dir, "latest-linux-x86_64.AppImage.tar.gz.sig");
+          copyTo(linuxDeb, r2Dir, "latest-linux-x86_64.deb");
+          copyTo(linuxDeb && `${linuxDeb}.sig`, r2Dir, "latest-linux-x86_64.deb.sig");
+          copyTo(linuxRpm, r2Dir, "latest-linux-x86_64.rpm");
+          copyTo(linuxRpm && `${linuxRpm}.sig`, r2Dir, "latest-linux-x86_64.rpm.sig");
+          copyTo(winExe, r2Dir, "latest-windows-x86_64.exe");
+          copyTo(winExe && `${winExe}.sig`, r2Dir, "latest-windows-x86_64.exe.sig");
+          copyTo(winMsi, r2Dir, "latest-windows-x86_64.msi");
+          copyTo(winMsi && `${winMsi}.sig`, r2Dir, "latest-windows-x86_64.msi.sig");
+          copyTo(winNsisZip, r2Dir, "latest-windows-x86_64.nsis.zip");
+          copyTo(winNsisZip && `${winNsisZip}.sig`, r2Dir, "latest-windows-x86_64.nsis.zip.sig");
+          copyTo(path.join(otaDir, "latest.json"), r2Dir, "latest.json");
+          copyTo(path.join(otaDir, "manifest.json"), r2Dir, "manifest.json");
+
+          console.log("Generated OTA manifests for v" + version);
+          EOF
+
+      - name: Upload unified OTA bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kurotv-d-release-bundle
+          path: |
+            dist/ota/latest.json
+            dist/ota/manifest.json
+            dist/gh-release/
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.publish_release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ github.event.inputs.tag || '' }}
+          REF_NAME: ${{ github.ref_name }}
+          IS_TAG_REF: ${{ startsWith(github.ref, 'refs/tags/v') }}
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./package.json').version")
+          if [ "${IS_TAG_REF}" = "true" ]; then
+            TAG_NAME="${REF_NAME}"
+          elif [ -n "${INPUT_TAG}" ]; then
+            TAG_NAME="${INPUT_TAG}"
+          else
+            TAG_NAME="v${VERSION}"
+          fi
+
+          if ! gh release view "${TAG_NAME}" &>/dev/null; then
+            gh release create "${TAG_NAME}" \
+              --title "KuroTV Desktop ${TAG_NAME}" \
+              --notes-file dist/ota/RELEASE_NOTES.md
+          else
+            gh release edit "${TAG_NAME}" \
+              --title "KuroTV Desktop ${TAG_NAME}" \
+              --notes-file dist/ota/RELEASE_NOTES.md
+          fi
+
+          gh release upload "${TAG_NAME}" dist/gh-release/* --clobber
+
+      - name: Sync OTA assets to Cloudflare R2 (/desktop/)
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.publish_release
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_PRIVATE_BUCKET_NAME: ${{ vars.R2_PRIVATE_BUCKET_NAME || 'kuro-tv' }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ENDPOINT_URL: ${{ vars.R2_ENDPOINT_URL || '' }}
+        run: |
+          set -euo pipefail
+          HAS_CF_API=0
+          if [ -n "${CLOUDFLARE_API_TOKEN:-}" ] && [ -n "${R2_ACCOUNT_ID:-}" ]; then
+            HAS_CF_API=1
+          elif [ -n "${R2_ACCESS_KEY_ID:-}" ] && [ -n "${R2_SECRET_ACCESS_KEY:-}" ]; then
+            HAS_CF_API=1
+          fi
+
+          if [ "${HAS_CF_API}" -eq 0 ]; then
+            echo "Cloudflare R2 credentials not configured in repository secrets; skipping R2 OTA sync."
+            exit 0
+          fi
+
+          for file in dist/ota/r2/*; do
+            [ -f "${file}" ] || continue
+            base=$(basename "${file}")
+            node scripts/upload-r2.mjs "${R2_PRIVATE_BUCKET_NAME}" "desktop/${base}" "${file}"
+          done
+
+          node scripts/clean-r2-old-versions.mjs --yes "${R2_PRIVATE_BUCKET_NAME}" || true

@@ -1,3 +1,5 @@
+import { CURRENT_CHANGELOG } from '@/constants/changelog';
+
 export interface RuntimePlatformInfo {
   os: string;
   arch: string;
@@ -26,8 +28,25 @@ export async function getRuntimePlatformInfo(): Promise<RuntimePlatformInfo> {
     os: typeof navigator !== 'undefined' && /Win/i.test(navigator.platform) ? 'windows' : 'linux',
     arch: 'x86_64',
     deviceType: 'desktop',
-    appVersion: '0.1.0',
+    appVersion: CURRENT_CHANGELOG.version,
   };
+}
+
+export async function relaunchDesktopApp(): Promise<boolean> {
+  if (!isTauriRuntime()) {
+    if (typeof window !== 'undefined' && typeof window.location?.reload === 'function') {
+      window.location.reload();
+      return true;
+    }
+    return false;
+  }
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    await invoke('relaunch_app');
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export async function openExternalUrl(rawUrl: string): Promise<boolean> {
