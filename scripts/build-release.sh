@@ -619,6 +619,10 @@ export function formatChangelog(entry: ChangelogEntry): string {
   fi
 
   # ── 7. Compilazione Tauri v2 (Linux & Windows) ─────────────────────────────
+  if [ "${CI_MODE}" -eq 1 ]; then
+    step "Modalità CI (--ci)"
+    log "Compilazione, generazione manifest e upload release delegati a GitHub Actions (.github/workflows/release.yml)."
+  else
   step "Compilazione & Raccolta Artefatti Desktop"
 
   BUNDLE_DIR="${ROOT_DIR}/src-tauri/target/release/bundle"
@@ -699,7 +703,7 @@ export function formatChangelog(entry: ChangelogEntry): string {
     for d in "${search_dirs[@]}"; do
       if [ -d "$d" ]; then
         local found
-        found=$(find "$d" -maxdepth 4 -type f -name "${pattern}" 2>/dev/null | head -n 1 || true)
+        found=$(find "$d" -maxdepth 4 -type f -not -path '*/tools/*' -name "${pattern}" 2>/dev/null | head -n 1 || true)
         if [ -n "${found}" ]; then
           echo "${found}"
           return 0
@@ -883,6 +887,7 @@ export function formatChangelog(entry: ChangelogEntry): string {
     "${WIN_UPDATER_BIN}" "${WIN_UPDATER_SIG}" "${WIN_EXE}" "${WIN_MSI}"
 
   ok "Generati ${LATEST_JSON_PATH} e ${MANIFEST_JSON_PATH}."
+  fi # end CI_MODE -eq 0 (build + manifest)
 
   # ── 9. Git Commit & Tag ────────────────────────────────────────────────────
   step "Git Commit & Tag"
@@ -920,6 +925,9 @@ export function formatChangelog(entry: ChangelogEntry): string {
     git push origin "${CURRENT_BRANCH}" --progress
     git push origin "refs/tags/${TAG_NAME}:refs/tags/${TAG_NAME}" --force --progress
 
+    if [ "${CI_MODE}" -eq 1 ]; then
+      ok "Tag ${TAG_NAME} inviato a GitHub: GitHub Actions eseguirà build, release e sync R2."
+    else
     if ! gh release view "${TAG_NAME}" &>/dev/null; then
       gh release create "${TAG_NAME}" --title "KuroTV Desktop ${TAG_NAME}" --notes-file "${TMP_NOTES}"
     else
@@ -964,6 +972,7 @@ export function formatChangelog(entry: ChangelogEntry): string {
     fi
 
     ok "GitHub Release ${TAG_NAME} sincronizzata."
+    fi # end CI_MODE -eq 0 (local GitHub Release upload)
   else
     log "Pubblicazione GitHub ignorata."
   fi
