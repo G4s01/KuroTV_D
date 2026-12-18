@@ -225,7 +225,7 @@ jobs:
           BUNDLE_ROOT="src-tauri/target/${TARGET_TRIPLE}/release/bundle"
           OUT_DIR="staging/linux"
           mkdir -p "${OUT_DIR}"
-          find "${BUNDLE_ROOT}" -maxdepth 3 -type f \( \
+          find "${BUNDLE_ROOT}" -maxdepth 3 -type f -not -path '*/tools/*' \( \
             -name '*.AppImage' -o \
             -name '*.AppImage.sig' -o \
             -name '*.AppImage.tar.gz' -o \
@@ -235,14 +235,15 @@ jobs:
             -name '*.rpm' -o \
             -name '*.rpm.sig' \
           \) -exec cp -v {} "${OUT_DIR}/" \;
-          APPIMAGE_FILE=$(find "${OUT_DIR}" -maxdepth 1 -type f -name '*.AppImage' | head -n 1 || true)
+          APPIMAGE_FILE=$(find "${OUT_DIR}" -maxdepth 1 -type f -name 'KuroTV_D*.AppImage' | head -n 1 || true)
           if [ -n "${APPIMAGE_FILE}" ]; then
             chmod +x "${APPIMAGE_FILE}"
+            APPIMAGE_ABS="$(realpath "${APPIMAGE_FILE}")"
             VERIFY_DIR="${RUNNER_TEMP}/verify-appimage-gst"
             rm -rf "${VERIFY_DIR}" && mkdir -p "${VERIFY_DIR}"
             (
               cd "${VERIFY_DIR}"
-              "${APPIMAGE_FILE}" --appimage-extract "usr/lib*/gstreamer-1.0/libgstautodetect.so" >/dev/null 2>&1 || true
+              "${APPIMAGE_ABS}" --appimage-extract "*libgstautodetect.so" >/dev/null 2>&1 || true
             )
             if ! find "${VERIFY_DIR}" -name 'libgstautodetect.so' | grep -q .; then
               echo "::error::AppImage is missing GStreamer libgstautodetect.so (autoaudiosink)! Check bundleMediaFramework."
