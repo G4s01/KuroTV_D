@@ -243,15 +243,19 @@ jobs:
             rm -rf "${VERIFY_DIR}" && mkdir -p "${VERIFY_DIR}"
             (
               cd "${VERIFY_DIR}"
-              "${APPIMAGE_ABS}" --appimage-extract "*libgstautodetect.so" >/dev/null 2>&1 || true
+              "${APPIMAGE_ABS}" --appimage-extract >/dev/null
             )
-            if ! find "${VERIFY_DIR}" -name 'libgstautodetect.so' | grep -q .; then
+            FOUND_AUTO=$(find "${VERIFY_DIR}/squashfs-root" -name 'libgstautodetect.so' || true)
+            GST_COUNT=$(find "${VERIFY_DIR}/squashfs-root" -path '*gstreamer-1.0*' -name '*.so' | wc -l || true)
+            echo "Bundled GStreamer plugin count inside AppImage: ${GST_COUNT}"
+            if [ -z "${FOUND_AUTO}" ]; then
               echo "::error::AppImage is missing GStreamer libgstautodetect.so (autoaudiosink)! Check bundleMediaFramework."
+              find "${VERIFY_DIR}/squashfs-root" -maxdepth 5 -iname '*gst*' | head -n 40 || true
               rm -rf "${VERIFY_DIR}"
               exit 1
             fi
+            echo "Verified GStreamer autoaudiosink plugin: ${FOUND_AUTO}"
             rm -rf "${VERIFY_DIR}"
-            echo "Verified GStreamer autoaudiosink plugin (libgstautodetect.so) is bundled inside AppImage."
           fi
           ls -la "${OUT_DIR}"
 
