@@ -68,19 +68,9 @@ const PROTECTED_KEYS = new Set([
   'desktop/latest.json',
   'desktop/manifest.json',
   'desktop/latest-linux-x86_64.AppImage',
-  'desktop/latest-linux-x86_64.AppImage.sig',
-  'desktop/latest-linux-x86_64.AppImage.tar.gz',
-  'desktop/latest-linux-x86_64.AppImage.tar.gz.sig',
   'desktop/latest-linux-x86_64.deb',
-  'desktop/latest-linux-x86_64.deb.sig',
   'desktop/latest-linux-x86_64.rpm',
-  'desktop/latest-linux-x86_64.rpm.sig',
   'desktop/latest-windows-x86_64.exe',
-  'desktop/latest-windows-x86_64.exe.sig',
-  'desktop/latest-windows-x86_64.msi',
-  'desktop/latest-windows-x86_64.msi.sig',
-  'desktop/latest-windows-x86_64.nsis.zip',
-  'desktop/latest-windows-x86_64.nsis.zip.sig',
 ]);
 
 function isDeletableOldDesktopVersion(key) {

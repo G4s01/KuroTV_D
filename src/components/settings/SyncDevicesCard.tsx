@@ -357,10 +357,7 @@ export const SyncDevicesCard: React.FC<SyncDevicesCardProps> = React.memo(
     };
 
     return (
-      <div
-        style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}
-        data-testid="sync-devices-card"
-      >
+      <div className={styles.devicesRoot} data-testid="sync-devices-card">
         <div className={styles.headerRow}>
           <div className={styles.statsRow}>
             <span
@@ -519,13 +516,7 @@ export const SyncDevicesCard: React.FC<SyncDevicesCardProps> = React.memo(
                     <span>{platformGroup.devices.length}</span>
                   </div>
 
-                  <div
-                    style={{
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '8px',
-                    }}
-                  >
+                  <div className={styles.devicesGrid}>
                     {platformGroup.devices.map((device) => {
                       const isCurrent = isCurrentSyncDevice(
                         device,
@@ -593,7 +584,7 @@ export const SyncDevicesCard: React.FC<SyncDevicesCardProps> = React.memo(
                             </span>
                           </div>
 
-                          <div className={styles.actionsRow}>
+                          <div className={`${styles.actionsRow} ${styles.deviceCardActions}`}>
                             {!isRevoked ? (
                               <>
                                 {!isWeb && profiles.length > 1 && (

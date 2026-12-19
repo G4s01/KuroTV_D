@@ -54,98 +54,100 @@ export const AppearanceSettingsView: React.FC<AppearanceSettingsViewProps> = ({ 
         onBack={onBack}
       />
 
-      <div className={styles.card}>
-        <h2 className={styles.cardTitle}>TEMA OLED &amp; PALETTE DINAMICA</h2>
-        <p className={styles.cardDesc}>
-          SELEZIONA UNA PALETTE. CLICCA DI NUOVO SUL TEMA ATTIVO PER INVERTIRE DARK OLED / LIGHT ALTO CONTRASTO.
-        </p>
+      <div className={styles.cardsGrid}>
+        <div className={styles.card}>
+          <h2 className={styles.cardTitle}>TEMA OLED &amp; PALETTE DINAMICA</h2>
+          <p className={styles.cardDesc}>
+            SELEZIONA UNA PALETTE. CLICCA DI NUOVO SUL TEMA ATTIVO PER INVERTIRE DARK OLED / LIGHT ALTO CONTRASTO.
+          </p>
 
-        <div className={styles.themeGrid}>
-          {THEME_PALETTES.map((palette) => {
-            const isActive = family === palette.id;
-            return (
-              <button
-                key={palette.id}
-                type="button"
-                className={`${styles.themeBtn} ${isActive ? styles.themeBtnActive : ''}`}
-                onClick={() => selectThemeFamily(palette.id)}
-                title={palette.name}
-                aria-label={`TEMA ${palette.name}`}
-                aria-pressed={isActive}
-                data-testid={`theme-palette-${palette.id}`}
-              >
-                <img
-                  src={THEME_ICONS[palette.id]}
-                  alt=""
-                  className={styles.themeIcon}
-                  aria-hidden="true"
+          <div className={styles.themeGrid}>
+            {THEME_PALETTES.map((palette) => {
+              const isActive = family === palette.id;
+              return (
+                <button
+                  key={palette.id}
+                  type="button"
+                  className={`${styles.themeBtn} ${isActive ? styles.themeBtnActive : ''}`}
+                  onClick={() => selectThemeFamily(palette.id)}
+                  title={palette.name}
+                  aria-label={`TEMA ${palette.name}`}
+                  aria-pressed={isActive}
+                  data-testid={`theme-palette-${palette.id}`}
+                >
+                  <img
+                    src={THEME_ICONS[palette.id]}
+                    alt=""
+                    className={styles.themeIcon}
+                    aria-hidden="true"
+                  />
+                  <span className={styles.themeLabel}>{palette.name.split(' ')[0]}</span>
+                  {isActive && (
+                    <span className={styles.modeBadge} aria-hidden="true">
+                      {mode === 'dark' ? <Moon size={11} /> : <Sun size={11} />}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+
+            {family === 'custom' && (
+              <label className={styles.colorPickerLabel} title="COLORE PERSONALIZZATO">
+                <span>COLORE HEX</span>
+                <input
+                  type="color"
+                  value={customColor}
+                  onChange={(e) => setCustomColor(e.target.value)}
+                  aria-label="COLORE TEMA PERSONALIZZATO"
+                  data-testid="theme-custom-color-input"
                 />
-                <span className={styles.themeLabel}>{palette.name.split(' ')[0]}</span>
-                {isActive && (
-                  <span className={styles.modeBadge} aria-hidden="true">
-                    {mode === 'dark' ? <Moon size={11} /> : <Sun size={11} />}
-                  </span>
-                )}
-              </button>
-            );
-          })}
+              </label>
+            )}
+          </div>
 
-          {family === 'custom' && (
-            <label className={styles.colorPickerLabel} title="COLORE PERSONALIZZATO">
-              <span>COLORE HEX</span>
-              <input
-                type="color"
-                value={customColor}
-                onChange={(e) => setCustomColor(e.target.value)}
-                aria-label="COLORE TEMA PERSONALIZZATO"
-                data-testid="theme-custom-color-input"
-              />
-            </label>
-          )}
+          <div className={`${styles.inputRow} ${styles.cardFooter}`}>
+            <button
+              type="button"
+              className={styles.secondaryBtn}
+              onClick={toggleThemeMode}
+              data-testid="theme-toggle-mode-btn"
+            >
+              {mode === 'dark' ? <Moon size={14} aria-hidden="true" /> : <Sun size={14} aria-hidden="true" />}
+              <span>MODALITÀ: {mode === 'dark' ? 'DARK OLED' : 'LIGHT ALTO CONTRASTO'}</span>
+            </button>
+
+            <span
+              className={styles.contrastPreview}
+              style={{ backgroundColor: theme.colors.primary, color: primaryContrast }}
+            >
+              ACCENTO ATTIVO ({theme.colors.primary.toUpperCase()}) • YIQ {primaryContrast.toUpperCase()}
+            </span>
+          </div>
         </div>
 
-        <div className={styles.inputRow}>
-          <button
-            type="button"
-            className={styles.secondaryBtn}
-            onClick={toggleThemeMode}
-            data-testid="theme-toggle-mode-btn"
-          >
-            {mode === 'dark' ? <Moon size={14} aria-hidden="true" /> : <Sun size={14} aria-hidden="true" />}
-            <span>MODALITÀ: {mode === 'dark' ? 'DARK OLED' : 'LIGHT ALTO CONTRASTO'}</span>
-          </button>
-
-          <span
-            className={styles.contrastPreview}
-            style={{ backgroundColor: theme.colors.primary, color: primaryContrast }}
-          >
-            ACCENTO ATTIVO ({theme.colors.primary.toUpperCase()}) • YIQ {primaryContrast.toUpperCase()}
-          </span>
+        <div className={styles.card}>
+          <h2 className={styles.cardTitle}>OPZIONI FINESTRA DESKTOP</h2>
+          <SettingsToggleRow
+            title="MODALITÀ GRIGLIA COMPATTA"
+            description="AUMENTA LA DENSITÀ DELLE LOCANDINE NELLE GRIGLIE SU SCHERMI DESKTOP AMPI"
+            checked={compactMode}
+            testId="appearance-compact-toggle"
+            onChange={(next) => {
+              setCompactMode(next);
+              AppStorage.saveSettings({ compactMode: next });
+            }}
+          />
+          <SettingsToggleRow
+            title="AVVIA PLAYER A SCHERMO INTERO"
+            description="PORTA AUTOMATICAMENTE LA FINESTRA IN FULLSCREEN QUANDO AVVII UN EPISODIO"
+            checked={launchFullscreen}
+            testId="appearance-fullscreen-toggle"
+            onChange={(next) => {
+              setLaunchFullscreen(next);
+              AppStorage.saveSettings({ launchPlayerFullscreen: next });
+            }}
+          />
         </div>
-      </div>
-
-      <div className={styles.card}>
-        <h2 className={styles.cardTitle}>OPZIONI FINESTRA DESKTOP</h2>
-        <SettingsToggleRow
-          title="MODALITÀ GRIGLIA COMPATTA"
-          description="AUMENTA LA DENSITÀ DELLE LOCANDINE NELLE GRIGLIE SU SCHERMI DESKTOP AMPI"
-          checked={compactMode}
-          testId="appearance-compact-toggle"
-          onChange={(next) => {
-            setCompactMode(next);
-            AppStorage.saveSettings({ compactMode: next });
-          }}
-        />
-        <SettingsToggleRow
-          title="AVVIA PLAYER A SCHERMO INTERO"
-          description="PORTA AUTOMATICAMENTE LA FINESTRA IN FULLSCREEN QUANDO AVVII UN EPISODIO"
-          checked={launchFullscreen}
-          testId="appearance-fullscreen-toggle"
-          onChange={(next) => {
-            setLaunchFullscreen(next);
-            AppStorage.saveSettings({ launchPlayerFullscreen: next });
-          }}
-        />
       </div>
     </section>
   );

@@ -124,6 +124,7 @@ export const MalSyncSummaryCard: React.FC<MalSyncSummaryCardProps> = React.memo(
             backgroundColor: theme.colors.primary,
             color: primaryContrast,
             width: '100%',
+            marginTop: 'auto',
           }}
           onClick={onOpenMalScreen}
           data-testid="mal-summary-open-btn"

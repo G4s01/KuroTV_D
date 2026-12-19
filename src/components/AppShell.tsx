@@ -47,6 +47,7 @@ import {
   SyncProfileModal,
   SyncSettingsPageView,
 } from './settings';
+import settingsStyles from './settings/settings.module.css';
 import { TabletNavigationRail } from './TabletNavigationRail';
 import { UpdateModal } from './UpdateModal';
 import styles from './AppShell.module.css';
@@ -530,14 +531,26 @@ export const AppShell: React.FC = () => {
 
         {currentRoute.name === 'settings-subpage' &&
           currentRoute.subpage === 'devices' && (
-            <section aria-label="GESTIONE ACCESSI" className={styles.tabPane}>
-              <SettingsHeader
-                title="GESTIONE ACCESSI & DISPOSITIVI"
-                subtitle="SESSIONI ATTIVE DESKTOP, MOBILE, TV & WEB"
-                onBack={goBack}
-              />
-              <SyncDevicesCard onDisconnected={goBack} />
-            </section>
+            <div className={styles.tabPane}>
+              {syncStatus.isConnected ? (
+                <section aria-label="GESTIONE ACCESSI" className={settingsStyles.pageContainer}>
+                  <SettingsHeader
+                    title="GESTIONE ACCESSI & DISPOSITIVI"
+                    subtitle="SESSIONI ATTIVE DESKTOP, MOBILE, TV & WEB"
+                    onBack={goBack}
+                  />
+                  <SyncDevicesCard onDisconnected={goBack} />
+                </section>
+              ) : (
+                <SyncSettingsPageView
+                  onBack={goBack}
+                  onOpenDevicesScreen={() =>
+                    navigate({ name: 'settings-subpage', subpage: 'devices' })
+                  }
+                  onOpenMalScreen={() => navigate({ name: 'mal' })}
+                />
+              )}
+            </div>
           )}
 
         {currentRoute.name === 'settings-subpage' &&

@@ -46,51 +46,53 @@ export const HistorySettingsView: React.FC<HistorySettingsViewProps> = ({ onBack
         </div>
       )}
 
-      <div className={styles.card}>
-        <h2 className={styles.cardTitle}>CRONOLOGIA EPISODI VISTI</h2>
-        <HistorySlider
-          value={watchRetention}
-          steps={RETENTION_STEPS}
-          accessibilityLabelPrefix="RITENZIONE CRONOLOGIA EPISODI"
-          onChange={(days) => {
-            setWatchRetention(days);
-            AppStorage.setHistoryRetentionDays(days);
-          }}
-        />
-        <div>
-          <button
-            type="button"
-            className={styles.dangerBtn}
-            onClick={() => setConfirmClearWatch(true)}
-            data-testid="clear-watch-history-btn"
-          >
-            <Trash2 size={14} aria-hidden="true" />
-            <span>SVUOTA CRONOLOGIA VISIONI</span>
-          </button>
+      <div className={styles.cardsGrid}>
+        <div className={styles.card}>
+          <h2 className={styles.cardTitle}>CRONOLOGIA EPISODI VISTI</h2>
+          <HistorySlider
+            value={watchRetention}
+            steps={RETENTION_STEPS}
+            accessibilityLabelPrefix="RITENZIONE CRONOLOGIA EPISODI"
+            onChange={(days) => {
+              setWatchRetention(days);
+              AppStorage.setHistoryRetentionDays(days);
+            }}
+          />
+          <div className={styles.cardFooter}>
+            <button
+              type="button"
+              className={styles.dangerBtn}
+              onClick={() => setConfirmClearWatch(true)}
+              data-testid="clear-watch-history-btn"
+            >
+              <Trash2 size={14} aria-hidden="true" />
+              <span>SVUOTA CRONOLOGIA VISIONI</span>
+            </button>
+          </div>
         </div>
-      </div>
 
-      <div className={styles.card}>
-        <h2 className={styles.cardTitle}>CRONOLOGIA DI RICERCA</h2>
-        <HistorySlider
-          value={searchRetention}
-          steps={SEARCH_RETENTION_STEPS}
-          accessibilityLabelPrefix="RITENZIONE CRONOLOGIA RICERCHE"
-          onChange={(days) => {
-            setSearchRetention(days);
-            AppStorage.setSearchHistoryRetentionDays(days);
-          }}
-        />
-        <div>
-          <button
-            type="button"
-            className={styles.dangerBtn}
-            onClick={() => setConfirmClearSearch(true)}
-            data-testid="clear-search-history-btn"
-          >
-            <Trash2 size={14} aria-hidden="true" />
-            <span>SVUOTA CRONOLOGIA RICERCHE</span>
-          </button>
+        <div className={styles.card}>
+          <h2 className={styles.cardTitle}>CRONOLOGIA DI RICERCA</h2>
+          <HistorySlider
+            value={searchRetention}
+            steps={SEARCH_RETENTION_STEPS}
+            accessibilityLabelPrefix="RITENZIONE CRONOLOGIA RICERCHE"
+            onChange={(days) => {
+              setSearchRetention(days);
+              AppStorage.setSearchHistoryRetentionDays(days);
+            }}
+          />
+          <div className={styles.cardFooter}>
+            <button
+              type="button"
+              className={styles.dangerBtn}
+              onClick={() => setConfirmClearSearch(true)}
+              data-testid="clear-search-history-btn"
+            >
+              <Trash2 size={14} aria-hidden="true" />
+              <span>SVUOTA CRONOLOGIA RICERCHE</span>
+            </button>
+          </div>
         </div>
       </div>
 

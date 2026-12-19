@@ -1,10 +1,69 @@
 .pageContainer {
+  container: settings-page / inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  inline-size: 100%;
+  min-inline-size: 0;
+  padding-block-end: 32px;
+}
+
+/* Responsive Desktop Grids */
+.cardsGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-items: stretch;
+}
+
+.cardsGrid > * {
+  min-inline-size: 0;
+}
+
+@container settings-page (inline-size >= 860px) {
+  .cardsGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.splitColumns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.columnStack {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  max-width: 980px;
-  margin: 0 auto;
-  padding-bottom: 32px;
+  min-inline-size: 0;
+}
+
+@container settings-page (inline-size >= 920px) {
+  .splitColumns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.cardFooter {
+  margin-block-start: auto;
+  padding-block-start: 4px;
+}
+
+.fieldSection {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hubSectionLabel {
+  margin: 4px 0 -8px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--kuro-text-muted, #9ca3af);
+  font-family: var(--kuro-font-mono);
 }
 
 /* Hub Header & Hero Card */
@@ -35,10 +94,11 @@
 
 .heroCard {
   display: flex;
-  align-items: center;
+  align-items: safe center;
   justify-content: space-between;
-  gap: 16px;
-  padding: 18px 20px;
+  flex-wrap: wrap;
+  gap: 16px 24px;
+  padding: 20px 24px;
   border-radius: 12px;
   background: var(--kuro-surface, #171717);
   border: 1px solid var(--kuro-border, #2a2a2a);
@@ -150,28 +210,42 @@
   font-family: var(--kuro-font-mono);
 }
 
-/* Category Rows Grid */
+/* Category Rows Grid (8 balanced items: 1 -> 2 -> 4 columns) */
 .categoryList {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
-  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+@container settings-page (inline-size >= 680px) {
+  .categoryList {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container settings-page (inline-size >= 1380px) {
+  .categoryList {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px;
+  }
 }
 
 .categoryRow {
   display: flex;
-  align-items: center;
+  align-items: safe center;
   justify-content: space-between;
   gap: 14px;
-  width: 100%;
-  min-height: 68px;
-  padding: 12px 14px;
-  border-radius: 10px;
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 78px;
+  padding: 14px 16px;
+  border-radius: 12px;
   background: var(--kuro-surface, #171717);
   border: 1px solid var(--kuro-border, #2a2a2a);
   color: var(--kuro-text, #ffffff);
   cursor: pointer;
   text-align: left;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
+  transition: border-color 0.15s ease, background-color 0.15s ease, transform 0.12s ease;
 }
 
 .categoryRow:hover,
@@ -233,11 +307,14 @@
 
 .categorySubtitle {
   font-size: 11px;
+  line-height: 1.4;
   color: var(--kuro-text-muted, #9ca3af);
   font-family: var(--kuro-font-mono);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: clip;
 }
 
 /* Spoke Subpage Header */
@@ -296,8 +373,9 @@
   display: flex;
   flex-direction: column;
   gap: 14px;
-  padding: 16px 18px;
-  border-radius: 10px;
+  min-inline-size: 0;
+  padding: 18px 20px;
+  border-radius: 12px;
   background: var(--kuro-surface, #171717);
   border: 1px solid var(--kuro-border, #2a2a2a);
 }
@@ -657,16 +735,18 @@
 
 .changelogPre {
   margin: 0;
-  padding: 12px;
+  padding: 14px 16px;
   border-radius: 8px;
   border: 1px solid var(--kuro-border, #2a2a2a);
   background: var(--kuro-background, #000000);
   color: var(--kuro-text-secondary, #d1d5db);
   font-size: 11px;
-  line-height: 1.55;
+  line-height: 1.6;
   white-space: pre-wrap;
-  max-height: 240px;
+  max-block-size: 360px;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
   font-family: var(--kuro-font-mono);
 }
 

@@ -81,104 +81,106 @@ export const SourceSettingsView: React.FC<SourceSettingsViewProps> = ({ onBack }
         onBack={onBack}
       />
 
-      <div className={styles.card}>
-        <h2 className={styles.cardTitle}>
-          <Globe
-            size={15}
-            style={{ color: theme.colors.primary, verticalAlign: 'middle', marginRight: 6 }}
-            aria-hidden="true"
-          />
-          SORGENTE ANIMEWORLD
-        </h2>
-        <p className={styles.cardDesc}>
-          CAMBIA IL TLD RAPIDO OPPURE SPECIFICA UN MIRROR / DOMINIO PERSONALIZZATO IN CASO DI BLOCCO DNS.
-        </p>
+      <div className={styles.cardsGrid}>
+        <div className={styles.card}>
+          <h2 className={styles.cardTitle}>
+            <Globe
+              size={15}
+              style={{ color: theme.colors.primary, verticalAlign: 'middle', marginRight: 6 }}
+              aria-hidden="true"
+            />
+            SORGENTE ANIMEWORLD
+          </h2>
+          <p className={styles.cardDesc}>
+            CAMBIA IL TLD RAPIDO OPPURE SPECIFICA UN MIRROR / DOMINIO PERSONALIZZATO IN CASO DI BLOCCO DNS.
+          </p>
 
-        <div className={styles.chipRow}>
-          {QUICK_DOMAINS.map((domain) => {
-            const active = !hasCustomDomain && selectedTld === domain;
-            return (
-              <button
-                key={domain}
-                type="button"
-                className={styles.chip}
-                data-testid={`source-tld-${domain}`}
-                style={
-                  active
-                    ? {
-                        backgroundColor: theme.colors.primary,
-                        borderColor: theme.colors.primary,
-                        color: primaryContrast,
-                      }
-                    : undefined
-                }
-                onClick={() => handleSelectQuickDomain(domain)}
-                aria-pressed={active}
-              >
-                .{domain.toUpperCase()}
-              </button>
-            );
-          })}
+          <div className={styles.chipRow}>
+            {QUICK_DOMAINS.map((domain) => {
+              const active = !hasCustomDomain && selectedTld === domain;
+              return (
+                <button
+                  key={domain}
+                  type="button"
+                  className={styles.chip}
+                  data-testid={`source-tld-${domain}`}
+                  style={
+                    active
+                      ? {
+                          backgroundColor: theme.colors.primary,
+                          borderColor: theme.colors.primary,
+                          color: primaryContrast,
+                        }
+                      : undefined
+                  }
+                  onClick={() => handleSelectQuickDomain(domain)}
+                  aria-pressed={active}
+                >
+                  .{domain.toUpperCase()}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className={`${styles.inputRow} ${styles.cardFooter}`}>
+            <input
+              type="url"
+              className={styles.textInput}
+              value={customUrl}
+              onChange={(e) => setCustomUrl(e.target.value)}
+              placeholder="HTTPS://WWW.ANIMEWORLD.SO"
+              aria-label="DOMINIO PERSONALIZZATO ANIMEWORLD"
+              data-testid="source-custom-url-input"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') handleApplyCustomUrl();
+              }}
+            />
+            <button
+              type="button"
+              className={styles.primaryBtn}
+              style={{ backgroundColor: theme.colors.primary, color: primaryContrast }}
+              onClick={handleApplyCustomUrl}
+              data-testid="source-apply-btn"
+            >
+              APPLICA
+            </button>
+          </div>
+
+          {notice && (
+            <div className={styles.noticeBox} role="status" data-testid="source-notice">
+              <CheckCircle2 size={14} aria-hidden="true" />
+              <span>{notice}</span>
+            </div>
+          )}
+
+          {error && (
+            <div className={styles.errorBox} role="alert" data-testid="source-error">
+              <span>{error}</span>
+            </div>
+          )}
         </div>
 
-        <div className={styles.inputRow}>
-          <input
-            type="url"
-            className={styles.textInput}
-            value={customUrl}
-            onChange={(e) => setCustomUrl(e.target.value)}
-            placeholder="HTTPS://WWW.ANIMEWORLD.SO"
-            aria-label="DOMINIO PERSONALIZZATO ANIMEWORLD"
-            data-testid="source-custom-url-input"
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') handleApplyCustomUrl();
-            }}
-          />
-          <button
-            type="button"
-            className={styles.primaryBtn}
-            style={{ backgroundColor: theme.colors.primary, color: primaryContrast }}
-            onClick={handleApplyCustomUrl}
-            data-testid="source-apply-btn"
-          >
-            APPLICA
-          </button>
-        </div>
-
-        {notice && (
-          <div className={styles.noticeBox} role="status" data-testid="source-notice">
-            <CheckCircle2 size={14} aria-hidden="true" />
-            <span>{notice}</span>
-          </div>
-        )}
-
-        {error && (
-          <div className={styles.errorBox} role="alert" data-testid="source-error">
-            <span>{error}</span>
-          </div>
-        )}
-      </div>
-
-      <div className={styles.card}>
-        <h2 className={styles.cardTitle}>
-          <Link2
-            size={15}
-            style={{ color: theme.colors.primary, verticalAlign: 'middle', marginRight: 6 }}
-            aria-hidden="true"
-          />
-          SCHEMI DEEP-LINK DESKTOP REGISTRATI
-        </h2>
-        <p className={styles.cardDesc}>
-          KUROTV DESKTOP REGISTRA I PROTOCOLLI NATIVI TRAMITE TAURI SINGLE-INSTANCE PER EVITARE FINESTRE DUPLICATE E CHIEDE SEMPRE CONFERMA PER AZIONI KUROSYNC.
-        </p>
-        <div className={styles.metaGrid}>
-          <div className={styles.metaItem}>
-            <span className={styles.metaLabel}>PROTOCOLLO APP &amp; OAUTH</span>
-            <span className={styles.metaValue}>KUROTV:// (MAL CALLBACK, PAIR, CONNECT)</span>
-          </div>
-          <div className={styles.metaItem}>
-            <span className={styles.metaLabel}>PROTOCOLLO SINCRONIZZAZIONE</span>
-            <span className={styles.metaValue}>KUROSYNC:// (PAIR, CONNECT)</span>
+        <div className={styles.card}>
+          <h2 className={styles.cardTitle}>
+            <Link2
+              size={15}
+              style={{ color: theme.colors.primary, verticalAlign: 'middle', marginRight: 6 }}
+              aria-hidden="true"
+            />
+            SCHEMI DEEP-LINK DESKTOP REGISTRATI
+          </h2>
+          <p className={styles.cardDesc}>
+            KUROTV DESKTOP REGISTRA I PROTOCOLLI NATIVI TRAMITE TAURI SINGLE-INSTANCE PER EVITARE FINESTRE DUPLICATE E CHIEDE SEMPRE CONFERMA PER AZIONI KUROSYNC.
+          </p>
+          <div className={`${styles.metaGrid} ${styles.cardFooter}`}>
+            <div className={styles.metaItem}>
+              <span className={styles.metaLabel}>PROTOCOLLO APP &amp; OAUTH</span>
+              <span className={styles.metaValue}>KUROTV:// (MAL CALLBACK, PAIR, CONNECT)</span>
+            </div>
+            <div className={styles.metaItem}>
+              <span className={styles.metaLabel}>PROTOCOLLO SINCRONIZZAZIONE</span>
+              <span className={styles.metaValue}>KUROSYNC:// (PAIR, CONNECT)</span>
+            </div>
           </div>
         </div>
       </div>

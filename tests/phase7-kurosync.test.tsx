@@ -470,6 +470,7 @@ describe('Phase 7: KuroSync Desktop Integration, Merge, Tombstones & UI', () => 
     expect(screen.getByTestId('sync-status-pill')).toHaveTextContent(
       'NON ATTIVO'
     );
+    expect(screen.queryByTestId('sync-open-devices-btn')).not.toBeInTheDocument();
 
     // Connect manually via modal
     fireEvent.click(screen.getByTestId('sync-connect-manual-btn'));
@@ -489,6 +490,9 @@ describe('Phase 7: KuroSync Desktop Integration, Merge, Tombstones & UI', () => 
         'CONNESSO'
       );
     });
+    expect(screen.getByTestId('sync-open-devices-btn')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('sync-open-devices-btn'));
+    expect(onOpenDevices).toHaveBeenCalledTimes(1);
 
     // Open Authorize TV modal and approve 6-char code
     fireEvent.click(screen.getByTestId('sync-authorize-tv-btn'));

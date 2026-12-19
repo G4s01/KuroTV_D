@@ -2,10 +2,11 @@
   border-radius: 12px;
   border: 1px solid var(--kuro-border);
   background: var(--kuro-card);
-  padding: 18px;
+  padding: 18px 20px;
+  min-inline-size: 0;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
 }
 
 .headerRow {
@@ -143,13 +144,34 @@
 }
 
 .statsRow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: 10px;
-  flex-wrap: wrap;
   font-size: 11px;
   font-weight: 800;
   color: var(--kuro-text-secondary);
   text-transform: uppercase;
+}
+
+.statTile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--kuro-border);
+  background: var(--kuro-surface);
+}
+
+.statLabel {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--kuro-text-muted, #9ca3af);
+}
+
+.statValue {
+  font-size: 14px;
+  font-weight: 900;
+  color: var(--kuro-text);
 }

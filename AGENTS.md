@@ -32,7 +32,7 @@ KuroTV Desktop riproduce la parità funzionale completa di **KuroTV Mobile (`_Ku
    - Vietato leggere/includere `docs/*.md`, `CHANGELOG.md` o `PLAN.md` a runtime nell'app.
    - Il changelog in-app deriva unicamente da `src/constants/changelog.ts` (`CURRENT_CHANGELOG`), generato automaticamente da `scripts/build-release.sh`, e da `manifest.releaseNotes` / `latest.json` OTA.
 9. **Divieto di Spoofing `deviceType` Legacy dopo l'Aggiornamento `KuroTV_S`**:
-   - `KuroTV_D` si registra e identifica verso `KuroTV_S` con **`deviceType: 'desktop'`**, `platform: 'windows' | 'linux'` e `deviceName` dinamico (hostname/OS reale, filtrando nomi generici come `"localhost"` o `"desktop"`). Vedi `KuroSync.md` per l'estensione richiesta lato `KuroTV_S`.
+   - `KuroTV_D` si registra e identifica verso `KuroTV_S` con **`deviceType: 'desktop'`**, `platform: 'windows' | 'linux'` e `deviceName` dinamico (hostname/OS reale, filtrando nomi generici come `"localhost"` o `"desktop"`).
 10. **Divieto di Input Ricerca con Reset Spuri / Blocchi IME**:
     - I campi di ricerca ad alta frequenza (header Home) mantengono stato locale disaccoppiato con debounce controllato (`200–450ms`), preservazione intatta della query e dei filtri quando si entra in una scheda anime e si torna indietro, e zero re-render dell'intera griglia ad ogni battitura.
 
@@ -120,7 +120,6 @@ KuroTV Desktop riproduce la parità funzionale completa di **KuroTV Mobile (`_Ku
 
 1. **Identità Dispositivo (`deviceType: 'desktop'`)**:
    - Invia `deviceType: 'desktop'`, `platform: 'windows' | 'linux'` (rilevati a runtime da Rust `std::env::consts::OS`), e `deviceName` leggibile (hostname/modello OS da Rust).
-   - Richiede che l'istanza `KuroTV_S` includa il supporto `'desktop'` definito in `KuroSync.md`.
 2. **Efficienza Cloudflare Free-Tier D1**:
    - Debounce del playback a **45–60 secondi** (`>= 45000ms`), con flush immediato su pausa, fine episodio (`>= 90%` o ending), cambio puntata e chiusura app/player (`tauri::WindowEvent::CloseRequested`).
    - Cursori `lastSyncTimestamp` strettamente scoped per `profileId` e provenienti unicamente dal `serverTime` restituito da `GET /api/sync/pull` (mai `Date.now()` locale).
@@ -143,9 +142,16 @@ KuroTV Desktop riproduce la parità funzionale completa di **KuroTV Mobile (`_Ku
 1. **Worker & Bucket Isolati**:
    - L'app desktop interroga gli aggiornamenti esclusivamente su `https://kuro-tv.<subdomain>.workers.dev/desktop/latest.json` (read-only, autenticato tramite `X-OTA-Token` / `Authorization: Bearer`).
    - Il Cloudflare Worker unificato (`workers/kuro-tv/src/index.ts`) applica Positive Whitelist per TV (`/`), Mobile (`/mobile/`) e Desktop (`/desktop/`), verifica token **constant-time** via Web Crypto `timingSafeEqual` e risponde tassativamente `403 Forbidden` su qualsiasi path contenente `secure-backups`.
-2. **Firme Minisign & Script di Release (`scripts/`)**:
-   - Tutti i pacchetti updater vengono firmati crittograficamente (`TAURI_SIGNING_PRIVATE_KEY`), verificati in SHA-256 e distribuiti tramite `./build-release.sh` su GitHub Releases e R2 (`desktop/latest.json`, `desktop/manifest.json`, `desktop/latest-*`).
-   - I segreti (chiave privata Minisign, eventuali certificati `.pfx`, `.env.local`) vengono salvati cifrati client-side con AES-256-CBC (PBKDF2 100k iterazioni) tramite `./scripts/backup-secrets-r2.sh` dentro **`desktop/secure-backups/`**.
+2. **Firme Minisign, Release Pulite & Script (`scripts/`)**:
+   - **Windows**: solo installer NSIS (`-setup.exe`, **niente `.msi`**).
+   - **Linux**: `.AppImage` (con `bundleMediaFramework: true` e runtime GStreamer verificato in CI su `libgstautodetect.so`), `.deb` e `.rpm`.
+   - **GitHub Releases**: **solo gli installer** (niente `.sig`, `latest.json` o `manifest.json`).
+   - **Cloudflare R2 (`/desktop/`)**: installer + `latest.json` + `manifest.json` (firme Minisign incorporate inline in `latest.json`, niente `.sig` standalone).
+   - I segreti (chiave privata Minisign, eventuali certificati `.pfx`, `.env.local`) vengono salvati cifrati client-side con AES-256-CBC (PBKDF2 100k iterazioni) tramite `./scripts/backup-secrets-r2.sh` nel bucket reale **`kuro-tv`** sotto **`desktop/secure-backups/`**.
+3. **Runtime Linux AppImage & Hardening Corrente**:
+   - `src-tauri/src/main.rs` imposta di default `WEBKIT_DISABLE_DMABUF_RENDERER=1` quando `APPIMAGE` è definita e la variabile non è già valorizzata dall'utente.
+   - `validate_upstream_url` condivisa tra `stream_proxy.rs` e `downloader.rs` blocca SSRF verso loopback/RFC1918/link-local/metadata anche sui redirect; CORS del proxy locale ristretto alle sole origin WebView/Tauri fidate.
+   - Impostazioni organizzate in Hub & Spoke (`SettingsHubView` + 8 sottopagine: `appearance`, `playback`, `sync`, `devices`, `downloads`, `source`, `history`, `about`) con `UpdateModal`, `detect_external_players` e `relaunch_app`.
 
 ---
 

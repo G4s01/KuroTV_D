@@ -666,12 +666,7 @@ export function formatChangelog(entry: ChangelogEntry): string {
 
       if command -v cargo-xwin &>/dev/null && command -v makensis &>/dev/null && [ "${HAS_WIN_TARGET}" -eq 1 ]; then
         HOST_UNAME="$(uname -s 2>/dev/null || echo Linux)"
-        if [[ "${HOST_UNAME}" =~ ^(MINGW|MSYS|CYGWIN) ]]; then
-          WIN_BUNDLES="nsis,msi"
-        else
-          # Su host non-Windows, Tauri CLI accetta solo --bundles nsis (msi usa WiX nativo Windows)
-          WIN_BUNDLES="nsis"
-        fi
+        WIN_BUNDLES="nsis"
         WIN_EXTRA_ARGS=()
         NSIS_STUBS_DIR="${NSISDIR:-/usr/share/nsis}/Stubs"
         if [[ ! "${HOST_UNAME}" =~ ^(MINGW|MSYS|CYGWIN) ]] && [ ! -f "${NSIS_STUBS_DIR}/zlib-x86-unicode" ] && [ -f "${NSIS_STUBS_DIR}/zlib-amd64-unicode" ]; then
@@ -942,34 +937,11 @@ export function formatChangelog(entry: ChangelogEntry): string {
       fi
     }
 
+    # GitHub Releases: solo gli installer (niente .sig, latest.json o manifest.json)
     upload_gh_asset "${LINUX_APPIMAGE}" "KuroTV_D-v${NEW_VERSION}-linux-x86_64.AppImage"
     upload_gh_asset "${LINUX_DEB}" "KuroTV_D-v${NEW_VERSION}-linux-amd64.deb"
-    upload_gh_asset "${LINUX_DEB_SIG}" "KuroTV_D-v${NEW_VERSION}-linux-amd64.deb.sig"
     upload_gh_asset "${LINUX_RPM}" "KuroTV_D-v${NEW_VERSION}-linux-x86_64.rpm"
-    upload_gh_asset "${LINUX_RPM_SIG}" "KuroTV_D-v${NEW_VERSION}-linux-x86_64.rpm.sig"
-    if [ -n "${LINUX_UPDATER_BIN}" ] && [ -f "${LINUX_UPDATER_BIN}" ]; then
-      if [[ "${LINUX_UPDATER_BIN}" == *.tar.gz ]]; then
-        upload_gh_asset "${LINUX_UPDATER_BIN}" "KuroTV_D-v${NEW_VERSION}-linux-x86_64.AppImage.tar.gz"
-        upload_gh_asset "${LINUX_UPDATER_SIG}" "KuroTV_D-v${NEW_VERSION}-linux-x86_64.AppImage.tar.gz.sig"
-      else
-        upload_gh_asset "${LINUX_UPDATER_SIG}" "KuroTV_D-v${NEW_VERSION}-linux-x86_64.AppImage.sig"
-      fi
-    fi
     upload_gh_asset "${WIN_EXE}" "KuroTV_D-v${NEW_VERSION}-windows-x86_64-setup.exe"
-    upload_gh_asset "${WIN_MSI}" "KuroTV_D-v${NEW_VERSION}-windows-x86_64.msi"
-    if [ -n "${WIN_UPDATER_BIN}" ] && [ -f "${WIN_UPDATER_BIN}" ]; then
-      if [[ "${WIN_UPDATER_BIN}" == *.nsis.zip ]]; then
-        upload_gh_asset "${WIN_UPDATER_BIN}" "KuroTV_D-v${NEW_VERSION}-windows-x86_64.nsis.zip"
-        upload_gh_asset "${WIN_UPDATER_SIG}" "KuroTV_D-v${NEW_VERSION}-windows-x86_64.nsis.zip.sig"
-      elif [[ "${WIN_UPDATER_BIN}" == *.msi ]]; then
-        upload_gh_asset "${WIN_UPDATER_SIG}" "KuroTV_D-v${NEW_VERSION}-windows-x86_64.msi.sig"
-      else
-        upload_gh_asset "${WIN_UPDATER_SIG}" "KuroTV_D-v${NEW_VERSION}-windows-x86_64-setup.exe.sig"
-      fi
-    fi
-    if [ -n "${WIN_MSI}" ] && [ -f "${WIN_MSI}.sig" ] && [[ "${WIN_UPDATER_BIN:-}" != "${WIN_MSI}" ]]; then
-      upload_gh_asset "${WIN_MSI}.sig" "KuroTV_D-v${NEW_VERSION}-windows-x86_64.msi.sig"
-    fi
 
     ok "GitHub Release ${TAG_NAME} sincronizzata."
     fi # end CI_MODE -eq 0 (local GitHub Release upload)
@@ -999,38 +971,11 @@ export function formatChangelog(entry: ChangelogEntry): string {
         fi
       }
 
-      if [ -n "${LINUX_UPDATER_BIN}" ] && [ -f "${LINUX_UPDATER_BIN}" ]; then
-        if [[ "${LINUX_UPDATER_BIN}" == *.tar.gz ]]; then
-          upload_r2_file "desktop/latest-linux-x86_64.AppImage.tar.gz" "${LINUX_UPDATER_BIN}"
-          upload_r2_file "desktop/latest-linux-x86_64.AppImage.tar.gz.sig" "${LINUX_UPDATER_SIG}"
-        else
-          upload_r2_file "desktop/latest-linux-x86_64.AppImage" "${LINUX_UPDATER_BIN}"
-          upload_r2_file "desktop/latest-linux-x86_64.AppImage.sig" "${LINUX_UPDATER_SIG}"
-        fi
-      fi
+      # Cloudflare R2 (/desktop/): installer + latest.json + manifest.json (firme Minisign inline in latest.json)
       upload_r2_file "desktop/latest-linux-x86_64.AppImage" "${LINUX_APPIMAGE}"
       upload_r2_file "desktop/latest-linux-x86_64.deb" "${LINUX_DEB}"
-      upload_r2_file "desktop/latest-linux-x86_64.deb.sig" "${LINUX_DEB_SIG}"
       upload_r2_file "desktop/latest-linux-x86_64.rpm" "${LINUX_RPM}"
-      upload_r2_file "desktop/latest-linux-x86_64.rpm.sig" "${LINUX_RPM_SIG}"
-
-      if [ -n "${WIN_UPDATER_BIN}" ] && [ -f "${WIN_UPDATER_BIN}" ]; then
-        if [[ "${WIN_UPDATER_BIN}" == *.nsis.zip ]]; then
-          upload_r2_file "desktop/latest-windows-x86_64.nsis.zip" "${WIN_UPDATER_BIN}"
-          upload_r2_file "desktop/latest-windows-x86_64.nsis.zip.sig" "${WIN_UPDATER_SIG}"
-        elif [[ "${WIN_UPDATER_BIN}" == *.msi ]]; then
-          upload_r2_file "desktop/latest-windows-x86_64.msi" "${WIN_UPDATER_BIN}"
-          upload_r2_file "desktop/latest-windows-x86_64.msi.sig" "${WIN_UPDATER_SIG}"
-        else
-          upload_r2_file "desktop/latest-windows-x86_64.exe" "${WIN_UPDATER_BIN}"
-          upload_r2_file "desktop/latest-windows-x86_64.exe.sig" "${WIN_UPDATER_SIG}"
-        fi
-      fi
       upload_r2_file "desktop/latest-windows-x86_64.exe" "${WIN_EXE}"
-      upload_r2_file "desktop/latest-windows-x86_64.msi" "${WIN_MSI}"
-      if [ -n "${WIN_MSI}" ] && [ -f "${WIN_MSI}.sig" ] && [[ "${WIN_UPDATER_BIN:-}" != "${WIN_MSI}" ]]; then
-        upload_r2_file "desktop/latest-windows-x86_64.msi.sig" "${WIN_MSI}.sig"
-      fi
 
       upload_r2_file "desktop/latest.json" "${LATEST_JSON_PATH}"
       upload_r2_file "desktop/manifest.json" "${MANIFEST_JSON_PATH}"

@@ -90,7 +90,7 @@ jobs:
           - platform: windows
             os: windows-latest
             target: x86_64-pc-windows-msvc
-            bundles: nsis,msi
+            bundles: nsis
 
     steps:
       - name: Checkout repository
@@ -269,12 +269,8 @@ jobs:
           $outDir = "staging/windows"
           New-Item -ItemType Directory -Force -Path $outDir | Out-Null
           Get-ChildItem -Path $bundleRoot -Recurse -File | Where-Object {
-            $_.Name -like '*.exe' -or
-            $_.Name -like '*.exe.sig' -or
-            $_.Name -like '*.msi' -or
-            $_.Name -like '*.msi.sig' -or
-            $_.Name -like '*.nsis.zip' -or
-            $_.Name -like '*.nsis.zip.sig'
+            $_.Name -like '*-setup.exe' -or
+            $_.Name -like '*-setup.exe.sig'
           } | ForEach-Object {
             Copy-Item $_.FullName -Destination $outDir -Force
           }
@@ -486,48 +482,20 @@ jobs:
             }
           };
 
-          // Standardized GitHub Release asset filenames
+          // Standardized GitHub Release assets (installers only, no .sig or manifests)
           copyTo(linuxAppImage, ghDir, `KuroTV_D-v${version}-linux-x86_64.AppImage`);
           copyTo(linuxDeb, ghDir, `KuroTV_D-v${version}-linux-amd64.deb`);
-          copyTo(linuxDeb && `${linuxDeb}.sig`, ghDir, `KuroTV_D-v${version}-linux-amd64.deb.sig`);
           copyTo(linuxRpm, ghDir, `KuroTV_D-v${version}-linux-x86_64.rpm`);
-          copyTo(linuxRpm && `${linuxRpm}.sig`, ghDir, `KuroTV_D-v${version}-linux-x86_64.rpm.sig`);
-          if (linuxTar) {
-            copyTo(linuxTar, ghDir, `KuroTV_D-v${version}-linux-x86_64.AppImage.tar.gz`);
-            copyTo(`${linuxTar}.sig`, ghDir, `KuroTV_D-v${version}-linux-x86_64.AppImage.tar.gz.sig`);
-          } else if (linuxAppImage) {
-            copyTo(`${linuxAppImage}.sig`, ghDir, `KuroTV_D-v${version}-linux-x86_64.AppImage.sig`);
-          }
-
           copyTo(winExe, ghDir, `KuroTV_D-v${version}-windows-x86_64-setup.exe`);
-          copyTo(winExe && `${winExe}.sig`, ghDir, `KuroTV_D-v${version}-windows-x86_64-setup.exe.sig`);
-          copyTo(winMsi, ghDir, `KuroTV_D-v${version}-windows-x86_64.msi`);
-          copyTo(winMsi && `${winMsi}.sig`, ghDir, `KuroTV_D-v${version}-windows-x86_64.msi.sig`);
-          if (winNsisZip) {
-            copyTo(winNsisZip, ghDir, `KuroTV_D-v${version}-windows-x86_64.nsis.zip`);
-            copyTo(`${winNsisZip}.sig`, ghDir, `KuroTV_D-v${version}-windows-x86_64.nsis.zip.sig`);
-          }
 
-          copyTo(path.join(otaDir, "latest.json"), ghDir, "latest.json");
-          copyTo(path.join(otaDir, "manifest.json"), ghDir, "manifest.json");
-
-          // Canonical R2 keys staged under dist/ota/r2/
+          // Canonical R2 keys staged under dist/ota/r2/ (installers + latest.json + manifest.json)
+          // Minisign signatures are embedded inline in latest.json (no standalone .sig uploads).
           const r2Dir = path.join(otaDir, "r2");
           fs.mkdirSync(r2Dir, { recursive: true });
           copyTo(linuxAppImage, r2Dir, "latest-linux-x86_64.AppImage");
-          copyTo(linuxAppImage && `${linuxAppImage}.sig`, r2Dir, "latest-linux-x86_64.AppImage.sig");
-          copyTo(linuxTar, r2Dir, "latest-linux-x86_64.AppImage.tar.gz");
-          copyTo(linuxTar && `${linuxTar}.sig`, r2Dir, "latest-linux-x86_64.AppImage.tar.gz.sig");
           copyTo(linuxDeb, r2Dir, "latest-linux-x86_64.deb");
-          copyTo(linuxDeb && `${linuxDeb}.sig`, r2Dir, "latest-linux-x86_64.deb.sig");
           copyTo(linuxRpm, r2Dir, "latest-linux-x86_64.rpm");
-          copyTo(linuxRpm && `${linuxRpm}.sig`, r2Dir, "latest-linux-x86_64.rpm.sig");
           copyTo(winExe, r2Dir, "latest-windows-x86_64.exe");
-          copyTo(winExe && `${winExe}.sig`, r2Dir, "latest-windows-x86_64.exe.sig");
-          copyTo(winMsi, r2Dir, "latest-windows-x86_64.msi");
-          copyTo(winMsi && `${winMsi}.sig`, r2Dir, "latest-windows-x86_64.msi.sig");
-          copyTo(winNsisZip, r2Dir, "latest-windows-x86_64.nsis.zip");
-          copyTo(winNsisZip && `${winNsisZip}.sig`, r2Dir, "latest-windows-x86_64.nsis.zip.sig");
           copyTo(path.join(otaDir, "latest.json"), r2Dir, "latest.json");
           copyTo(path.join(otaDir, "manifest.json"), r2Dir, "manifest.json");
 

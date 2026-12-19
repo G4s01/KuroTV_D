@@ -949,9 +949,8 @@ describe('Phase 10 (/boost): Core Parity, Security Hardening & Edge Cases', () =
     expect(releaseYml).toContain('latest.json');
     expect(releaseYml).toContain('manifest.json');
     expect(releaseYml).toContain('appimage,deb,rpm');
-    expect(releaseYml).toContain('nsis,msi');
-    expect(releaseYml).toContain('*.deb.sig');
-    expect(releaseYml).toContain('*.rpm.sig');
+    expect(releaseYml).toContain('bundles: nsis');
+    expect(releaseYml).not.toContain('bundles: nsis,msi');
     expect(releaseYml).toContain('linux-x86_64-deb');
     expect(releaseYml).toContain('linux-x86_64-rpm');
     expect(releaseYml).toContain('gstreamer1.0-plugins-good');
@@ -963,13 +962,16 @@ describe('Phase 10 (/boost): Core Parity, Security Hardening & Edge Cases', () =
     expect(buildScript).toContain('TAURI_SIGNING_PUBLIC_KEY');
     expect(buildScript).toContain('linux-x86_64-deb');
     expect(buildScript).toContain('linux-x86_64-rpm');
-    expect(buildScript).toContain('.deb.sig');
-    expect(buildScript).toContain('.rpm.sig');
+    expect(buildScript).toContain('WIN_BUNDLES="nsis"');
     expect(buildScript).toContain('--config');
 
     const cleanR2 = fs.readFileSync(path.join(REPO_ROOT, 'scripts/clean-r2-old-versions.mjs'), 'utf8');
-    expect(cleanR2).toContain('desktop/latest-linux-x86_64.deb.sig');
-    expect(cleanR2).toContain('desktop/latest-linux-x86_64.rpm.sig');
+    expect(cleanR2).toContain('desktop/latest-linux-x86_64.AppImage');
+    expect(cleanR2).toContain('desktop/latest-linux-x86_64.deb');
+    expect(cleanR2).toContain('desktop/latest-linux-x86_64.rpm');
+    expect(cleanR2).toContain('desktop/latest-windows-x86_64.exe');
+    expect(cleanR2).not.toContain('latest-windows-x86_64.msi');
+    expect(cleanR2).not.toContain('.deb.sig');
 
     const buildRs = fs.readFileSync(path.join(REPO_ROOT, 'src-tauri/build.rs'), 'utf8');
     expect(buildRs).toContain('cargo:rerun-if-env-changed=TAURI_SIGNING_PUBLIC_KEY');

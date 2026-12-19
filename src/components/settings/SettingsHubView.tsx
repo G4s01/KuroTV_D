@@ -6,7 +6,6 @@ import {
   HardDrive,
   History,
   Info,
-  Laptop,
   Palette,
   PlayCircle,
   Sparkles,
@@ -177,6 +176,7 @@ export const SettingsHubView: React.FC<SettingsHubViewProps> = ({
       )}
 
       {/* Hub Categories */}
+      <h2 className={styles.hubSectionLabel}>CATEGORIE</h2>
       <div className={styles.categoryList}>
         <SettingsCategoryRow
           icon={<Palette size={18} />}
@@ -199,23 +199,11 @@ export const SettingsHubView: React.FC<SettingsHubViewProps> = ({
           label="SINCRONIZZAZIONE"
           subtitle={
             syncStatus.isConnected
-              ? `CONNESSO COME ${profileName.toUpperCase()}`
+              ? `CONNESSO COME ${profileName.toUpperCase()} • ACCESSI`
               : 'DISCONNESSO (TOCCA PER CONFIGURARE KUROSYNC)'
           }
           onPress={() => onOpenSubpage('sync')}
           testId="settings-row-sync"
-        />
-
-        <SettingsCategoryRow
-          icon={<Laptop size={18} />}
-          label="GESTIONE ACCESSI"
-          subtitle={
-            syncStatus.isConnected
-              ? 'DISPOSITIVI DESKTOP, MOBILE, TV & WEB'
-              : 'DISPONIBILE CON ACCOUNT KUROSYNC ATTIVO'
-          }
-          onPress={() => onOpenSubpage('devices')}
-          testId="settings-row-devices"
         />
 
         <SettingsCategoryRow

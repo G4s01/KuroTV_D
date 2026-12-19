@@ -273,10 +273,15 @@ export const SyncSettingsCard: React.FC<SyncSettingsCardProps> = React.memo(
                 <span className={styles.titleGroup}>
                   <ShieldCheck
                     size={17}
-                    style={{ color: theme.colors.primary }}
+                    style={{ color: theme.colors.primary, flexShrink: 0 }}
                     aria-hidden="true"
                   />
-                  <strong style={{ fontSize: '12px' }}>GESTIONE ACCESSI</strong>
+                  <span className={styles.kvBtnTextGroup}>
+                    <strong style={{ fontSize: '12px' }}>GESTIONE ACCESSI</strong>
+                    <span className={styles.kvBtnSub}>
+                      DISPOSITIVI DESKTOP, MOBILE, TV &amp; WEB
+                    </span>
+                  </span>
                 </span>
                 <ChevronRight size={16} aria-hidden="true" />
               </button>

@@ -104,14 +104,17 @@ export const DownloadSettingsCard: React.FC<DownloadSettingsCardProps> = ({
         </div>
 
         <div className={styles.statsRow}>
-          <span>
-            SPAZIO OCCUPATO:{' '}
-            <strong style={{ color: theme.colors.primary }}>
+          <div className={styles.statTile}>
+            <span className={styles.statLabel}>SPAZIO OCCUPATO</span>
+            <strong className={styles.statValue} style={{ color: theme.colors.primary }}>
               {storageInfo.appDownloadsFormatted}
             </strong>
-          </span>
+          </div>
           {storageInfo.freeDiskFormatted && (
-            <span>SPAZIO LIBERO: {storageInfo.freeDiskFormatted}</span>
+            <div className={styles.statTile}>
+              <span className={styles.statLabel}>SPAZIO LIBERO SU DISCO</span>
+              <strong className={styles.statValue}>{storageInfo.freeDiskFormatted}</strong>
+            </div>
           )}
         </div>
 

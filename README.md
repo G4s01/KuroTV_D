@@ -2,7 +2,7 @@
 
 # 🖥️ KuroTV Desktop (KuroTV_D)
 
-### _Client desktop multipiattaforma (Windows & Linux) per lo streaming anime, con architettura Rust + Tauri v2, UI Tablet-Style e nero assoluto OLED._
+### _Client desktop multipiattaforma (Windows & Linux) per lo streaming anime, costruito con Rust + Tauri v2, layout Master-Detail e nero assoluto OLED._
 
 [![Rust](https://img.shields.io/badge/Rust-1.100%2B-000000?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![Tauri v2](https://img.shields.io/badge/Tauri-v2-24C8DB?style=for-the-badge&logo=tauri&logoColor=white)](https://v2.tauri.app/)
@@ -12,7 +12,7 @@
 
 <br />
 
-**KuroTV Desktop (`KuroTV_D`)** è il client desktop open-source per **Windows** e **Linux** dell'ecosistema **KuroTV**. Costruito su **Rust + Tauri v2** con frontend **React 19 + Vite**, riproduce la piena parità funzionale di **KuroTV Mobile** adattata all'estetica **Tablet-Style** (Left Navigation Rail, Master-Detail e griglie estese), nero assoluto **OLED (`#000000`)** e sincronizzazione nativa **KuroSync**.
+**KuroTV Desktop (`KuroTV_D`)** è il client desktop open-source per **Windows** e **Linux** dell'ecosistema **KuroTV**. Basato su **Rust + Tauri v2** con frontend **React 19 + Vite**, offre navigazione laterale persistente, viste **Master-Detail**, nero assoluto **OLED (`#000000`)**, streaming tramite proxy HTTP locale, download offline e sincronizzazione **KuroSync**.
 
 </div>
 
@@ -24,41 +24,42 @@ Kuro è una suite coordinata per lo streaming anime su ogni schermo, senza dipen
 
 | Progetto | Piattaforma | Focus & Caratteristiche | Repository |
 | :--- | :--- | :--- | :--- |
+| **🖥️ KuroTV_D** | **Windows & Linux Desktop** | Rust + Tauri v2, UI desktop OLED, Proxy HTTP locale, OTA Minisign su R2. | [**G4s01/KuroTV_D**](https://github.com/G4s01/KuroTV_D) |
 | **📱 KuroTV_M** | **Android Phone & Tablet** | Touch-native 120 FPS, Live Scrubbing, capitoli YouTube, download SAF, AniSkip. | [**G4s01/KuroTV_M**](https://github.com/G4s01/KuroTV_M) |
 | **📺 KuroTV_T** | **Android TV & Google TV** | Interfaccia leanback 100% D-Pad, navigazione spaziale fluida, ExoPlayer TV. | [**G4s01/KuroTV_T**](https://github.com/G4s01/KuroTV_T) |
 | **⚡ KuroTV_S** | **Cloudflare Workers + D1 / Docker** | Backend serverless self-hosted, delta sync deterministico, profili, pairing TV. | [**G4s01/KuroTV_S**](https://github.com/G4s01/KuroTV_S) |
-| **🖥️ KuroTV_D** | **Windows & Linux Desktop** | Rust + Tauri v2, UI Tablet-Style OLED, Proxy HTTP locale, OTA Minisign su R2. | [**G4s01/KuroTV_D**](https://github.com/G4s01/KuroTV_D) |
 
 ---
 
-## ✨ Funzionalità Pianificate (Parità Totale con KuroTV_M)
+## ✨ Funzionalità
 
-### 🖥️ Esperienza Desktop in Stile Tablet
-- **Left Navigation Rail (`76px`)**: barra laterale fissa stile tablet con selettore profilo KuroSync rapido, scorciatoia MyAnimeList e tab principali.
-- **Scheda Anime Master-Detail**: colonna sinistra con locandina, metadati e azioni rapide; colonna destra con trama, server ed elenco/griglia episodi adattiva.
-- **Ergonomia Desktop**: navigazione mouse + scorciatoie da tastiera (ricerca rapida, controlli player, fullscreen `F`, seek `←/→`, mute `M`) e conservazione stato di ricerca al ritorno dai dettagli.
+### 🖥️ Esperienza Desktop OLED
+- **Barra di Navigazione Laterale (`76px`)**: accesso rapido al profilo KuroSync, scorciatoia MyAnimeList, Home, Preferiti, Cronologia (nascosta dinamicamente se disattivata) e Impostazioni con badge aggiornamento.
+- **Scheda Anime Master-Detail**: colonna sinistra con locandina, metadati e azioni rapide; colonna destra con trama, selezione server/batch e griglia episodi adattiva (layout compatto configurabile).
+- **Ergonomia Mouse & Tastiera**: scorciatoie globali (`Ctrl+K` / `/` ricerca, `Esc`, `Alt+←` / tasto indietro del mouse), preservazione dello stato di ricerca al ritorno dai dettagli e Impostazioni organizzate in hub e sottopagine dedicate.
 
 ### 🎬 Video Player Desktop & Proxy HTTP Rust
-- **Motore Ibrido**: HTML5 `<video>` + `hls.js` alimentato da un **Proxy HTTP locale in Rust** (`127.0.0.1`) che inietta `Referer`, `Cookie` e `User-Agent` bypassando CORS e blocchi WebView, con **fallback opzionale a player esterni (`mpv` / `VLC`)**.
-- **Timeline Capitoli YouTube & Live Scrubbing**: progress bar segmentata con colori dedicati per sigle, recap e post-credits, HUD temporale monospace con delta (`+02:45` / `-01:10`) e anteprima fotogrammi.
-- **AniSkip & PiP Desktop**: skip manuale/automatico con durata configurabile (`5s`–`60s`/`∞`), passaggio automatico a `PROSSIMO` sulla ending e mini-finestra Picture-in-Picture *Always-on-Top*.
+- **Motore Ibrido**: HTML5 `<video>` + `hls.js` alimentato da un **Proxy HTTP locale in Rust** (`127.0.0.1`) che inietta `Referer`, `Cookie` e `User-Agent` con supporto `Range` (`206 Partial Content`), più **rilevamento automatico e apertura opzionale in player esterni (`mpv` / `VLC`)**.
+- **GStreamer integrato su Linux**: il pacchetto `.AppImage` include i plugin multimediali GStreamer (`bundleMediaFramework: true`) per la riproduzione audio/video out-of-the-box.
+- **Timeline Capitoli & Live Scrubbing**: barra segmentata per sigle, recap e post-credits, HUD temporale monospace con delta (`+02:45` / `-01:10`) e controlli completi da tastiera (`Space`/`K`, `←/→`, `↑/↓`, `M`, `F`, `N`/`P`, `S`).
+- **AniSkip & PiP Desktop**: modalità `OFF` / `MANUALE` / `AUTO` con durata configurabile (`5s`–`60s` / `∞`), transizione automatica `PROSSIMO` sulla ending, `autoplayNext` e modalità Picture-in-Picture *Always-on-Top*.
 
 ### 🔍 Catalogo, Ricerca Avanzata & Palinsesto
 - **Scraper AnimeWorld Rust + TS**: client HTTP `reqwest` con `CookieJar` persistente lato Rust accoppiato ai parser `cheerio/slim`.
 - **Home & Continua a Guardare (`IN PARI`)**: Hero Spotlight sincronizzato con i Raccomandati `#1`–`#8`, caroselli stagionali e promozione automatica ai nuovi episodi.
-- **Ricerca Stile Google & Filtri**: cronologia con deduplicazione prefissi, 46 generi con logica `AND`, filtro Doppiati/Sottotitolati e palinsesto settimanale in tempo reale.
+- **Ricerca & Filtri**: cronologia con deduplicazione prefissi, 46 generi con logica `AND`, filtro Doppiati/Sottotitolati e palinsesto settimanale.
 
 ### 📥 Download Offline su Filesystem Locale
-- **Coda Sequenziale FIFO in Rust**: download singolo thread ad alta velocità con validazione MP4/HLS anti-corruzione.
-- **Cartella Personalizzabile**: selezione nativa della directory tramite OS file dialog e sezione dedicata `SCARICATI` (*Episodi Salvati* & *In Corso / In Coda*).
+- **Coda Sequenziale FIFO in Rust**: un download attivo per volta con validazione MP4/HLS anti-corruzione, resume via `Range` e blocco SSRF sui redirect.
+- **Cartella Personalizzabile**: selezione nativa della directory tramite dialogo di sistema e schermata `SCARICATI` (*Episodi Salvati* & *In Corso / In Coda*).
 
 ### ☁️ Sincronizzazione KuroSync & MyAnimeList (API v2)
-- **KuroSync Nativo (`deviceType: 'desktop'`)**: delta sync incrementale per profilo con debounce playback 45–60s, dominanza tombstones, profilo switcher Netflix-style, connect manuale/link QR e autorizzazione Android TV via PIN a 6 cifre.
-- **MyAnimeList OAuth 2.0 PKCE**: loopback HTTP locale in Rust + schema deep-link `kurotv://mal-callback`, 3 liste (*Watching*, *Plan to Watch*, *Completed*), diff `App → MAL`, auto-sync con soglia `1–24` episodi e isolamento per profilo.
+- **KuroSync Nativo (`deviceType: 'desktop'`)**: delta sync incrementale per profilo con debounce playback 45–60s, dominanza tombstones, profilo switcher, connect manuale/link QR e autorizzazione Android TV via PIN a 6 cifre.
+- **MyAnimeList OAuth 2.0 PKCE**: loopback HTTP locale in Rust + deep-link `kurotv://mal-callback`, 3 liste (*Watching*, *Plan to Watch*, *Completed*), diff `App → MAL`, auto-sync con soglia `1–24` episodi e isolamento per profilo.
 
 ### 🖤 Design System OLED & OTA Minisign
-- **Nero Assoluto (`#000000`) & 5 Temi**: `OLED Puro` (`#E50914`), `Pikachu` (`#FAD61D`), `Orchidea` (`#E941FB`), `Rainbow` (`#73FEC8`) e `Personalizzato`, toggle Dark/Light istantaneo, contrasto dinamico YIQ e zero `window.alert`/`confirm` (solo `ConfirmModal`).
-- **Aggiornamenti OTA Firmati**: `tauri-plugin-updater` con verifica crittografica Minisign su Cloudflare Workers/R2 (`/desktop/latest.json`).
+- **Nero Assoluto (`#000000`) & 5 Temi**: `OLED Puro` (`#E50914`), `Pikachu` (`#FAD61D`), `Orchidea` (`#E941FB`), `Rainbow` (`#73FEC8`) e `Personalizzato`, toggle Dark/Light istantaneo, contrasto dinamico YIQ e conferme in-app tramite `ConfirmModal`.
+- **Aggiornamenti OTA Firmati**: `tauri-plugin-updater` con verifica crittografica Minisign su Cloudflare Workers/R2 (`/desktop/latest.json`), modale di avviso all'avvio e installazione/riavvio dalla sottopagina *Informazioni*.
 
 ---
 
@@ -67,42 +68,46 @@ Kuro è una suite coordinata per lo streaming anime su ogni schermo, senza dipen
 | Componente | Tecnologia | Ruolo |
 | :--- | :--- | :--- |
 | **Core Nativo** | **Rust** + **Tauri v2** | HTTP client/cookie jar, stream proxy locale, downloader FIFO, OAuth loopback, filesystem & finestra PiP |
-| **Frontend UI** | **React 19** + **TypeScript** + **Vite** | Interfaccia Tablet-Style OLED reattiva e modulare |
+| **Frontend UI** | **React 19** + **TypeScript** + **Vite** | Interfaccia desktop OLED reattiva e modulare |
 | **Data Fetching** | **@tanstack/react-query v5** | Caching, deduplicazione richieste e invalidazione intelligente |
-| **Video Streaming** | **HTML5 `<video>`** + **hls.js** + **mpv/VLC fallback** | Riproduzione HLS/MP4 con proxy Rust e opzione player esterno |
+| **Video Streaming** | **HTML5 `<video>`** + **hls.js** + **mpv/VLC** | Riproduzione HLS/MP4 con proxy Rust e player esterno opzionale |
 | **Parser HTML** | **cheerio/slim** + **htmlparser2** | Parsing DOM AnimeWorld isolato e deterministico |
-| **OTA & Storage** | **Cloudflare Workers (`kuro-tv`)** + **R2** | Distribuzione `desktop/latest.json`, binari Windows/Linux e backup cifrati `desktop/secure-backups/` |
+| **OTA & Storage** | **Cloudflare Workers (`kuro-tv`)** + **R2** | Distribuzione `desktop/latest.json`, `manifest.json`, installer e backup cifrati `desktop/secure-backups/` |
 
 ---
 
-## 📦 Tooling & Pipeline di Release
+## 📦 Download & Pipeline di Release
 
-Gli script in [`scripts/`](./scripts) gestiscono l'intero ciclo di compilazione, OTA su Cloudflare R2 e backup cifrati:
+### Formati distribuiti
+- **Windows**: installer NSIS (`-setup.exe`)
+- **Linux**: `.AppImage`, `.deb`, `.rpm`
+- **GitHub Releases**: solo gli installer.
+- **Cloudflare R2 (`/desktop/`)**: installer + `latest.json` + `manifest.json` (con firme Minisign incorporate in `latest.json`).
 
+### Script di sviluppo e release
 ```bash
-# Compilazione release desktop (Linux locale + raccolta Windows), tag Git, GitHub Release e upload OTA su R2 (/desktop):
-./build-release.sh
+# Release gestita da GitHub Actions (bump SemVer, changelog, tag e push):
+bash scripts/build-release.sh --ci
 
-# Finalizzazione/pubblicazione di artefatti già compilati (inclusi binari Windows da runner CI):
-./build-release.sh --skip-build
+# Build locale (Linux + cross-compilazione Windows se disponibile):
+bash scripts/build-release.sh
 
-# Backup cifrato AES-256-CBC di chiave privata Minisign e .env.local in desktop/secure-backups/ su R2:
-./scripts/backup-secrets-r2.sh
+# Backup cifrato AES-256-CBC di chiave privata Minisign e .env.local in kuro-tv/desktop/secure-backups/:
+bash scripts/backup-secrets-r2.sh
 
 # Pulizia di eventuali artefatti desktop versionati obsoleti su R2 (dry-run):
-node ./scripts/clean-r2-old-versions.mjs --dry-run
+node scripts/clean-r2-old-versions.mjs --dry-run
 ```
 
 > [!NOTE]
-> Il Cloudflare Worker unificato risiede in [`workers/kuro-tv/`](./workers/kuro-tv) ed estende il worker condiviso con TV (`/`) e Mobile (`/mobile/`) aggiungendo la whitelist positiva `/desktop/` e il blocco `403 Forbidden` su tutte le rotte `secure-backups/`.
+> Il Cloudflare Worker unificato risiede in [`workers/kuro-tv/`](./workers/kuro-tv) e applica whitelist positiva su TV (`/`), Mobile (`/mobile/`) e Desktop (`/desktop/`), rispondendo `403 Forbidden` su tutte le rotte `secure-backups/`.
 
 ---
 
 ## 📚 Documentazione di Progetto
 
-- 📋 [**Piano di Implementazione (`PLAN.md`)**](./PLAN.md) — Roadmap completa per fasi, suggerimenti d'uso per Gemini 4 Hydrogen (`Low`–`Extra High` + `/boost`) e mappa ai file di riferimento locali
-- 🏛️ [**Regole Architetturali (`AGENTS.md`)**](./AGENTS.md) — Vincoli ingegneristici, standard UX/UI, sicurezza, player, sync e test per `KuroTV_D`
-- ⚡ [**Specifica Backend `KuroTV_S` (`KuroSync.md`)**](./KuroSync.md) — Prompt pronto per estendere `KuroTV_S` al supporto nativo `deviceType: 'desktop'`
+- 🏛️ [**Regole Architetturali (`AGENTS.md`)**](./AGENTS.md) — Standard tecnici, sicurezza, player, sync e comandi di verifica
+- 📋 [**Roadmap di Progetto (`PLAN.md`)**](./PLAN.md) — Cronologia e fasi di implementazione
 
 ---
 

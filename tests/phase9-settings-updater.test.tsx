@@ -150,12 +150,19 @@ describe('Phase 9 — Hub & Spoke Settings Views & Startup Update Modal', () => 
     expect(screen.getByTestId('settings-row-appearance')).toBeInTheDocument();
     expect(screen.getByTestId('settings-row-playback')).toBeInTheDocument();
     expect(screen.getByTestId('settings-row-sync')).toBeInTheDocument();
-    expect(screen.getByTestId('settings-row-devices')).toBeInTheDocument();
+    expect(screen.queryByTestId('settings-row-devices')).not.toBeInTheDocument();
     expect(screen.getByTestId('settings-row-mal')).toBeInTheDocument();
     expect(screen.getByTestId('settings-row-downloads')).toBeInTheDocument();
     expect(screen.getByTestId('settings-row-source')).toBeInTheDocument();
     expect(screen.getByTestId('settings-row-history')).toBeInTheDocument();
     expect(screen.getByTestId('settings-row-about')).toBeInTheDocument();
+
+    // Open Sync spoke: GESTIONE ACCESSI must be hidden while disconnected
+    fireEvent.click(screen.getByTestId('settings-row-sync'));
+    expect(screen.getByTestId('sync-settings-card')).toBeInTheDocument();
+    expect(screen.queryByTestId('sync-open-devices-btn')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('settings-back-btn'));
+    expect(screen.getByTestId('settings-hero-card')).toBeInTheDocument();
 
     // Navigate into About spoke via Update Banner
     fireEvent.click(screen.getByTestId('settings-update-banner'));

@@ -22,8 +22,10 @@ export const SyncSettingsPageView: React.FC<SyncSettingsPageViewProps> = ({
         subtitle="KUROSYNC PROFILI, DISPOSITIVI E MYANIMELIST"
         onBack={onBack}
       />
-      <SyncSettingsCard onOpenDevicesScreen={onOpenDevicesScreen} />
-      <MalSyncSummaryCard onOpenMalScreen={onOpenMalScreen} />
+      <div className={styles.cardsGrid}>
+        <SyncSettingsCard onOpenDevicesScreen={onOpenDevicesScreen} />
+        <MalSyncSummaryCard onOpenMalScreen={onOpenMalScreen} />
+      </div>
     </section>
   );
 };

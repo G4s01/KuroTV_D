@@ -147,30 +147,129 @@ export const AboutSettingsView: React.FC<AboutSettingsViewProps> = ({
         onBack={onBack}
       />
 
-      <div className={styles.card}>
-        <h2 className={styles.cardTitle}>IDENTITÀ SISTEMA DESKTOP</h2>
-        <div className={styles.metaGrid}>
-          <div className={styles.metaItem}>
-            <span className={styles.metaLabel}>VERSIONE APPLICAZIONE</span>
-            <span className={styles.metaValue} data-testid="about-app-version">
-              V{platformInfo.appVersion}
-            </span>
+      <div className={styles.cardsGrid}>
+        <div className={styles.card}>
+          <h2 className={styles.cardTitle}>IDENTITÀ SISTEMA DESKTOP</h2>
+          <div className={styles.metaGrid}>
+            <div className={styles.metaItem}>
+              <span className={styles.metaLabel}>VERSIONE APPLICAZIONE</span>
+              <span className={styles.metaValue} data-testid="about-app-version">
+                V{platformInfo.appVersion}
+              </span>
+            </div>
+            <div className={styles.metaItem}>
+              <span className={styles.metaLabel}>SISTEMA OPERATIVO &amp; ARCH</span>
+              <span className={styles.metaValue} data-testid="about-os-arch">
+                {platformInfo.os.toUpperCase()} ({platformInfo.arch.toUpperCase()})
+              </span>
+            </div>
+            <div className={styles.metaItem}>
+              <span className={styles.metaLabel}>DEVICE TYPE &amp; NOME</span>
+              <span className={styles.metaValue} data-testid="about-device-meta">
+                {deviceMeta.deviceType.toUpperCase()} • {deviceMeta.deviceName.toUpperCase()}
+              </span>
+            </div>
+            <div className={styles.metaItem}>
+              <span className={styles.metaLabel}>CANALE OTA DESKTOP</span>
+              <span className={styles.metaValue}>R2 /DESKTOP/LATEST.JSON (MINISIGN)</span>
+            </div>
           </div>
-          <div className={styles.metaItem}>
-            <span className={styles.metaLabel}>SISTEMA OPERATIVO &amp; ARCH</span>
-            <span className={styles.metaValue} data-testid="about-os-arch">
-              {platformInfo.os.toUpperCase()} ({platformInfo.arch.toUpperCase()})
-            </span>
-          </div>
-          <div className={styles.metaItem}>
-            <span className={styles.metaLabel}>DEVICE TYPE &amp; NOME</span>
-            <span className={styles.metaValue} data-testid="about-device-meta">
-              {deviceMeta.deviceType.toUpperCase()} • {deviceMeta.deviceName.toUpperCase()}
-            </span>
-          </div>
-          <div className={styles.metaItem}>
-            <span className={styles.metaLabel}>CANALE OTA DESKTOP</span>
-            <span className={styles.metaValue}>R2 /DESKTOP/LATEST.JSON (MINISIGN)</span>
+        </div>
+
+        <div className={styles.card}>
+          <h2 className={styles.cardTitle}>
+            <ShieldCheck
+              size={15}
+              style={{ color: theme.colors.primary, verticalAlign: 'middle', marginRight: 6 }}
+              aria-hidden="true"
+            />
+            AGGIORNAMENTI OTA IN-APP
+          </h2>
+
+          {status === 'downloading' && (
+            <div className={styles.otaProgressWrap} data-testid="ota-progress-box">
+              <div className={styles.otaStatusRow}>
+                <span>SCARICAMENTO &amp; VERIFICA MINISIGN IN CORSO...</span>
+                <span>
+                  {progress.percentage}%{' '}
+                  {progress.totalBytes > 0
+                    ? `(${formatBytes(progress.downloadedBytes)} / ${formatBytes(progress.totalBytes)})`
+                    : ''}
+                </span>
+              </div>
+              <div className={styles.otaProgressTrack}>
+                <div
+                  className={styles.otaProgressFill}
+                  style={{
+                    width: `${progress.percentage}%`,
+                    backgroundColor: theme.colors.primary,
+                  }}
+                />
+              </div>
+            </div>
+          )}
+
+          {status === 'up-to-date' && (
+            <div className={styles.noticeBox} role="status" data-testid="ota-up-to-date">
+              <CheckCircle2 size={15} aria-hidden="true" />
+              <span>APP AGGIORNATA ALL&apos;ULTIMA VERSIONE (V{platformInfo.appVersion}).</span>
+            </div>
+          )}
+
+          {status === 'installed' && (
+            <div className={styles.noticeBox} role="status" data-testid="ota-installed">
+              <CheckCircle2 size={15} aria-hidden="true" />
+              <span>AGGIORNAMENTO INSTALLATO E VERIFICATO CON MINISIGN. RIAVVIA L&apos;APP PER COMPLETARE.</span>
+            </div>
+          )}
+
+          {status === 'error' && errorMessage && (
+            <div className={styles.errorBox} role="alert" data-testid="ota-error-box">
+              <span>{errorMessage.toUpperCase()}</span>
+            </div>
+          )}
+
+          <div className={`${styles.inputRow} ${styles.cardFooter}`}>
+            {status === 'available' && pendingUpdate?.manifest ? (
+              <button
+                type="button"
+                className={styles.primaryBtn}
+                style={{ backgroundColor: theme.colors.primary, color: primaryContrast }}
+                onClick={() => void handleDownloadAndInstall()}
+                data-testid="ota-install-btn"
+              >
+                <CloudDownload size={15} aria-hidden="true" />
+                <span>AGGIORNA A V{pendingUpdate.manifest.version}</span>
+              </button>
+            ) : null}
+
+            {status === 'installed' ? (
+              <button
+                type="button"
+                className={styles.primaryBtn}
+                style={{ backgroundColor: theme.colors.primary, color: primaryContrast }}
+                onClick={() => void UpdaterService.relaunchApp()}
+                data-testid="ota-relaunch-btn"
+              >
+                <RotateCw size={15} aria-hidden="true" />
+                <span>RIAVVIA KUROTV DESKTOP</span>
+              </button>
+            ) : null}
+
+            <button
+              type="button"
+              className={styles.secondaryBtn}
+              disabled={status === 'checking' || status === 'downloading'}
+              onClick={() => void handleCheckUpdates()}
+              data-testid="ota-check-btn"
+            >
+              <RefreshCw size={14} aria-hidden="true" />
+              <span>
+                {status === 'checking'
+                  ? 'VERIFICA IN CORSO...'
+                  : 'VERIFICA AGGIORNAMENTI'}
+              </span>
+            </button>
           </div>
         </div>
       </div>
@@ -233,103 +332,6 @@ export const AboutSettingsView: React.FC<AboutSettingsViewProps> = ({
             ? (pendingUpdate?.manifest?.releaseNotes || 'NESSUNA NOTA DI RILASCIO DISPONIBILE.').toUpperCase()
             : formatChangelog(CURRENT_CHANGELOG)}
         </pre>
-      </div>
-
-      <div className={styles.card}>
-        <h2 className={styles.cardTitle}>
-          <ShieldCheck
-            size={15}
-            style={{ color: theme.colors.primary, verticalAlign: 'middle', marginRight: 6 }}
-            aria-hidden="true"
-          />
-          AGGIORNAMENTI OTA IN-APP
-        </h2>
-
-        {status === 'downloading' && (
-          <div className={styles.otaProgressWrap} data-testid="ota-progress-box">
-            <div className={styles.otaStatusRow}>
-              <span>SCARICAMENTO &amp; VERIFICA MINISIGN IN CORSO...</span>
-              <span>
-                {progress.percentage}%{' '}
-                {progress.totalBytes > 0
-                  ? `(${formatBytes(progress.downloadedBytes)} / ${formatBytes(progress.totalBytes)})`
-                  : ''}
-              </span>
-            </div>
-            <div className={styles.otaProgressTrack}>
-              <div
-                className={styles.otaProgressFill}
-                style={{
-                  width: `${progress.percentage}%`,
-                  backgroundColor: theme.colors.primary,
-                }}
-              />
-            </div>
-          </div>
-        )}
-
-        {status === 'up-to-date' && (
-          <div className={styles.noticeBox} role="status" data-testid="ota-up-to-date">
-            <CheckCircle2 size={15} aria-hidden="true" />
-            <span>APP AGGIORNATA ALL&apos;ULTIMA VERSIONE (V{platformInfo.appVersion}).</span>
-          </div>
-        )}
-
-        {status === 'installed' && (
-          <div className={styles.noticeBox} role="status" data-testid="ota-installed">
-            <CheckCircle2 size={15} aria-hidden="true" />
-            <span>AGGIORNAMENTO INSTALLATO E VERIFICATO CON MINISIGN. RIAVVIA L&apos;APP PER COMPLETARE.</span>
-          </div>
-        )}
-
-        {status === 'error' && errorMessage && (
-          <div className={styles.errorBox} role="alert" data-testid="ota-error-box">
-            <span>{errorMessage.toUpperCase()}</span>
-          </div>
-        )}
-
-        <div className={styles.inputRow}>
-          {status === 'available' && pendingUpdate?.manifest ? (
-            <button
-              type="button"
-              className={styles.primaryBtn}
-              style={{ backgroundColor: theme.colors.primary, color: primaryContrast }}
-              onClick={() => void handleDownloadAndInstall()}
-              data-testid="ota-install-btn"
-            >
-              <CloudDownload size={15} aria-hidden="true" />
-              <span>AGGIORNA A V{pendingUpdate.manifest.version}</span>
-            </button>
-          ) : null}
-
-          {status === 'installed' ? (
-            <button
-              type="button"
-              className={styles.primaryBtn}
-              style={{ backgroundColor: theme.colors.primary, color: primaryContrast }}
-              onClick={() => void UpdaterService.relaunchApp()}
-              data-testid="ota-relaunch-btn"
-            >
-              <RotateCw size={15} aria-hidden="true" />
-              <span>RIAVVIA KUROTV DESKTOP</span>
-            </button>
-          ) : null}
-
-          <button
-            type="button"
-            className={styles.secondaryBtn}
-            disabled={status === 'checking' || status === 'downloading'}
-            onClick={() => void handleCheckUpdates()}
-            data-testid="ota-check-btn"
-          >
-            <RefreshCw size={14} aria-hidden="true" />
-            <span>
-              {status === 'checking'
-                ? 'VERIFICA IN CORSO...'
-                : 'VERIFICA AGGIORNAMENTI'}
-            </span>
-          </button>
-        </div>
       </div>
     </section>
   );
