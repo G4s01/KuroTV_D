@@ -146,9 +146,86 @@ fn set_desktop_pip_window(
     Ok(false)
 }
 
+pub fn resolve_relaunch_executable(
+    appimage_env: Option<&std::ffi::OsStr>,
+    current_exe: std::path::PathBuf,
+) -> std::path::PathBuf {
+    if let Some(appimage) = appimage_env {
+        if !appimage.is_empty() {
+            let candidate = std::path::PathBuf::from(appimage);
+            if candidate.is_file() {
+                return candidate;
+            }
+        }
+    }
+    current_exe
+}
+
+fn spawn_detached_relaunch(target_exe: &std::path::Path, current_pid: u32) -> std::io::Result<()> {
+    use std::process::{Command, Stdio};
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        // Pass PID and executable as positional args to avoid any shell string interpolation.
+        // Wait for the old PID to exit so tauri-plugin-single-instance releases its lock first.
+        Command::new("/bin/sh")
+            .args([
+                "-c",
+                "pid=\"$1\"; shift; i=0; while kill -0 \"$pid\" 2>/dev/null && [ $i -lt 80 ]; do sleep 0.1; i=$((i+1)); done; sleep 0.2; exec \"$@\"",
+                "--",
+            ])
+            .arg(current_pid.to_string())
+            .arg(target_exe)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .process_group(0)
+            .spawn()?;
+        Ok(())
+    }
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-WindowStyle",
+                "Hidden",
+                "-Command",
+                "try { Wait-Process -Id ([int]$env:KURO_OLD_PID) -Timeout 10 -ErrorAction SilentlyContinue } catch {}; Start-Sleep -Milliseconds 250; Start-Process -FilePath $env:KURO_RELAUNCH_EXE",
+            ])
+            .env("KURO_OLD_PID", current_pid.to_string())
+            .env("KURO_RELAUNCH_EXE", target_exe)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()?;
+        Ok(())
+    }
+}
+
 #[tauri::command]
 fn relaunch_app(app: tauri::AppHandle) {
-    app.restart();
+    let current_exe = match std::env::current_exe() {
+        Ok(path) => path,
+        Err(_) => {
+            app.restart();
+        }
+    };
+    let target_exe =
+        resolve_relaunch_executable(std::env::var_os("APPIMAGE").as_deref(), current_exe);
+    let current_pid = std::process::id();
+
+    if spawn_detached_relaunch(&target_exe, current_pid).is_ok() {
+        app.exit(0);
+    } else {
+        app.restart();
+    }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -292,5 +369,28 @@ mod tests {
         assert_eq!(info.app_version, "0.1.0");
         assert!(!info.os.is_empty());
         assert!(!info.arch.is_empty());
+    }
+
+    #[test]
+    fn resolve_relaunch_executable_prefers_existing_appimage() {
+        let temp_dir = std::env::temp_dir().join(format!("kurotv-relaunch-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&temp_dir);
+        let fake_appimage = temp_dir.join("KuroTV.AppImage");
+        std::fs::write(&fake_appimage, b"stub").expect("create fake appimage");
+        let fallback = std::path::PathBuf::from("/tmp/.mount_abc/usr/bin/kurotv-d");
+
+        let resolved =
+            resolve_relaunch_executable(Some(fake_appimage.as_os_str()), fallback.clone());
+        assert_eq!(resolved, fake_appimage);
+
+        let missing = temp_dir.join("does-not-exist.AppImage");
+        let resolved_missing =
+            resolve_relaunch_executable(Some(missing.as_os_str()), fallback.clone());
+        assert_eq!(resolved_missing, fallback);
+
+        let resolved_none = resolve_relaunch_executable(None, fallback.clone());
+        assert_eq!(resolved_none, fallback);
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
     }
 }

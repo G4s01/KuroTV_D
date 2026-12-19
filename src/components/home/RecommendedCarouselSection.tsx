@@ -1,5 +1,6 @@
 import React from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
+import type { TmdbBackdropResult } from '@/services/tmdb';
 import { getContrastTextColor, useTheme } from '@/theme';
 import type { AnimeItem } from '@/types';
 import styles from './home.module.css';
@@ -7,12 +8,14 @@ import styles from './home.module.css';
 export interface RecommendedCarouselSectionProps {
   recommendedList: AnimeItem[];
   safeFocusedIndex: number;
+  tmdbBackdrops?: Record<string, TmdbBackdropResult>;
   onSelectRecommended: (index: number) => void;
 }
 
 export const RecommendedCarouselSection = React.memo(function RecommendedCarouselSection({
   recommendedList,
   safeFocusedIndex,
+  tmdbBackdrops,
   onSelectRecommended,
 }: RecommendedCarouselSectionProps) {
   const { theme } = useTheme();
@@ -62,7 +65,12 @@ export const RecommendedCarouselSection = React.memo(function RecommendedCarouse
         <div ref={trackRef} className={styles.carouselTrack}>
           {recommendedList.map((item, index) => {
             const isFocused = index === safeFocusedIndex;
-            const img = item.thumbnail || item.banner || item.image || '';
+            const img =
+              tmdbBackdrops?.[item.id]?.thumbUrl ||
+              item.banner ||
+              item.image ||
+              item.thumbnail ||
+              '';
             return (
               <button
                 key={`recommended-${item.id}-${index}`}

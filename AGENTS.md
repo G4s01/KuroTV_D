@@ -27,7 +27,7 @@ KuroTV Desktop riproduce la parità funzionale completa di **KuroTV Mobile (`_Ku
 6. **Divieto di Auto-Logout Distruttivo su Errori Offline / Rete / 5xx**:
    - È vietato cancellare token o credenziali KuroSync/MAL in presenza di timeout, errori DNS, rete offline o HTTP `5xx`. La revoca della sessione locale (`disconnect()`) è consentita **esclusivamente** su errori di autenticazione certi (`isSyncAuthError`: HTTP `401` o `403`, o `invalid_grant` su MAL senza emettere tombstone distruttivi).
 7. **Divieto di Segreti Hardcoded & File Sensibili nel Repository**:
-   - È fatto divieto assoluto di committare `.env`, `.env.local`, `credentials/`, chiavi Minisign (`*.key`), certificati (`*.pfx`, `*.p12`), backup (`*.enc`) o `Client ID` privati MAL nel codice o in `tauri.conf.json`.
+   - È fatto divieto assoluto di committare `.env`, `.env.local`, `credentials/`, chiavi Minisign (`*.key`), certificati (`*.pfx`, `*.p12`), backup (`*.enc`), token TMDB (`VITE_TMDB_READ_TOKEN`) o `Client ID` privati MAL nel codice o in `tauri.conf.json`.
 8. **Divieto di Dipendenze Runtime da File Markdown (`docs/`, `PLAN.md`) o Changelog Duplicati**:
    - Vietato leggere/includere `docs/*.md`, `CHANGELOG.md` o `PLAN.md` a runtime nell'app.
    - Il changelog in-app deriva unicamente da `src/constants/changelog.ts` (`CURRENT_CHANGELOG`), generato automaticamente da `scripts/build-release.sh`, e da `manifest.releaseNotes` / `latest.json` OTA.
@@ -54,21 +54,24 @@ KuroTV Desktop riproduce la parità funzionale completa di **KuroTV Mobile (`_Ku
 - **Routing & State**: Router client-side persistente (preservazione stato tab Home/ricerca al ritorno dai dettagli, stile `useFocusEffect` di `_KuroTV_M_ref`), `@tanstack/react-query v5` con stale-time ottimizzati (`5m` home, `10m` detail/schedule).
 - **Virtualizzazione**: `@tanstack/react-virtual` per griglie e liste lunghe (ricerca, preferiti, cronologia, episodi, download) mantenendo 60+ FPS anche su cataloghi estesi.
 - **Parser HTML**: `cheerio/slim` + `htmlparser2` in TypeScript puro (100% allineato ai parser testati di `_KuroTV_M_ref/src/services/scraper/parsers/`).
+- **Sfondi 16:9 TMDB (Opzionale)**: `src/services/tmdb/index.ts` risolve backdrop `w1280`/`w780` tramite `VITE_TMDB_READ_TOKEN` (Bearer token solo in `.env.local` / GitHub Actions secret, mai hardcoded), con priorità animazione (`genre_ids: 16`), cache locale (`tmdb.backdrops.v1`: 7g hit / 6h miss) e fallback trasparente alle immagini AnimeWorld.
 
 ---
 
 ## 🖥️ 3. UX, Layout Tablet-Style, Navigazione & Tastiera/Mouse
 
 1. **Left Navigation Rail Permanente (`76px`)**:
-   - Replica fedele di `TabletNavigationRail.tsx` (`_KuroTV_M_ref`): posizionata a sinistra a tutta altezza su sfondo `#000000` con bordo destro `#2A2A2A`.
+   - Replica fedele di `TabletNavigationRail.tsx` (`_KuroTV_M_ref`): posizionata a sinistra a tutta altezza su sfondo `#000000` con bordo destro `#2A2A2A` e separatore profilo/navigazione a **`64px`** (`border-bottom`).
    - In cima: pulsante **Profilo Rapido KuroSync** (avatar circolare con iniziale monospace + pallino verde/ambra stato connessione; apre `SyncProfileModal` se connesso o `SyncConnectModal` se disconnesso).
-   - Sezioni principali a sole icone con tooltip hover ed etichetta accessibile: **Home**, **Preferiti**, **Cronologia** (nascosta dinamicamente se retention = `OFF`), **Impostazioni**.
-   - Scorciatoia dedicata **MAL** (icona circolare `#2E51A2`) in basso o accanto alle azioni rapide quando attiva/configurabile.
+   - Sezioni principali a sole icone con tooltip hover ed etichetta accessibile, nell'ordine esatto: **Home** → **Palinsesto** (`explore`) → **MAL** (icona circolare `#2E51A2`) → **Preferiti** → **Cronologia** (nascosta dinamicamente se retention = `OFF`) → **Impostazioni**.
+   - L'intestazione della Home (`HomeAppBar`) è `sticky` a **`height: 64px`**, priva del pulsante Palinsesto, con bordo inferiore perfettamente allineato al separatore a `64px` della sidebar.
 2. **Layout Responsivo Desktop (`computeResponsiveLayout`)**:
    - Griglie adattive da `3` a `6+` colonne in base alla larghezza della finestra, con aspect ratio locandine `1:1.45` coerente con `AnimeCard`.
    - **Scheda Dettaglio Anime Master-Detail**: attiva automaticamente quando la finestra è larga (`width >= 900px` in stile landscape tablet), con colonna sinistra fissa/sticky (`~35%`, `340–420px`) contenente locandina, titolo, badge, pulsanti `RIPRODUCI`/`PREFERITI`/`SCARICA`/pill `MAL` e tabella metadati, e colonna destra (`~65%`) con trama, selettore server/batch e griglia episodi `4–8` colonne. Sotto `900px` ripiega fluidamente a layout verticale a colonna singola.
-3. **Ergonomia Desktop (Mouse, Hover, Wheel & Scorciatoie Tastiera)**:
-   - Stati `:hover` e `:focus-visible` nitidi con bordo primario `#E50914` (o accento tema attivo), supporto scroll orizzontale nei caroselli sia con rotella/trackpad sia con frecce laterali cliccabili al passaggio del mouse.
+3. **Ergonomia Desktop (Mouse, Hover, Wheel, Hero/Raccomandati & Ricerca)**:
+   - Stati `:hover` e `:focus-visible` nitidi con bordo primario `#E50914` (o accento tema attivo). Nei caroselli orizzontali **non** intercettare `deltaY` con la rotellina verticale del mouse (che deve scorrere solo la pagina): lo scorrimento orizzontale avviene con frecce laterali cliccabili al passaggio del mouse, trackpad/`deltaX` o `Shift + rotellina`. `.carouselTrack` riserva padding verticale (`padding: 8px 4px 10px; margin: -8px -4px 0;`) affinché il bordo superiore e l'ombra delle card evidenziate non vengano tagliati, e `.tabPane` / `.heroContainer` / `.section` mantengono `flex-shrink: 0` contro il collasso flexbox in WebKitGTK.
+   - **Hero Banner & Raccomandati 16:9**: entrambi in formato `16:9` con backdrop TMDB prioritari (fallback AnimeWorld) e overlay sfumati leggeri per preservare vividezza delle copertine e leggibilità del testo.
+   - **Ricerca Desktop & Filtri**: `FilterBottomSheet` adattato a desktop (`.dialog[open] { display: flex; }`, `flex-shrink: 0` anti-compressione WebKitGTK, griglia `2×2` per Audio/Stato/Formato/Ordinamento e griglia generi con ricerca rapida). I risultati di ricerca usano `useInfiniteQuery` con paginazione robusta (`search.parser.ts`), deduplicazione tra pagine, pulsante `CARICA ALTRI RISULTATI` e `IntersectionObserver`.
    - Scorciatoie da tastiera globali (disattivate dentro `<input>`/`<textarea>`): `Ctrl+K` / `/` focus ricerca, `Esc` chiude modali o ricerca/fullscreen, `Alt+Left` / tasto Indietro del mouse per navigare indietro preservando lo stato della Home.
    - Tutta la UI mantiene la tipografia monospace con titoli, badge, pulsanti ed etichette in **CAPS LOCK** e aree cliccabili comode (`>= 40–44px`).
 
@@ -152,7 +155,8 @@ KuroTV Desktop riproduce la parità funzionale completa di **KuroTV Mobile (`_Ku
 3. **Runtime Linux AppImage & Hardening Corrente**:
    - `src-tauri/src/main.rs` imposta di default `WEBKIT_DISABLE_DMABUF_RENDERER=1` quando `APPIMAGE` è definita e la variabile non è già valorizzata dall'utente.
    - `validate_upstream_url` condivisa tra `stream_proxy.rs` e `downloader.rs` blocca SSRF verso loopback/RFC1918/link-local/metadata anche sui redirect; CORS del proxy locale ristretto alle sole origin WebView/Tauri fidate.
-   - Impostazioni organizzate in Hub & Spoke a tutta larghezza desktop (`container: settings-page / inline-size`, senza `max-width` rigidi che restringono `.pageContainer` in flex column): `SettingsHubView` espone 8 card bilanciate (`1 → 2 → 4` colonne: 7 sottopagine + scorciatoia `MYANIMELIST`), sottopagine multi-colonna (`cardsGrid` / `splitColumns`) con `devices` annidata dentro `sync` (vedi §7.3), `UpdateModal`, `detect_external_players` e `relaunch_app`.
+   - Impostazioni organizzate in Hub & Spoke a tutta larghezza desktop (`container: settings-page / inline-size`, senza `max-width` rigidi che restringono `.pageContainer` in flex column): `SettingsHubView` espone 8 card bilanciate (`1 → 2 → 4` colonne: 7 sottopagine + scorciatoia `MYANIMELIST`), sottopagine multi-colonna (`cardsGrid` / `splitColumns`) con `devices` annidata dentro `sync` (vedi §7.3), `UpdateModal` e `detect_external_players`.
+   - `relaunch_app` (`src-tauri/src/lib.rs`) **non** si limita a `app.restart()`: risolve il binario reale tramite `resolve_relaunch_executable()` (preferendo `$APPIMAGE` su Linux al posto del mount temporaneo `/tmp/.mount_*`), avvia un helper detached senza interpolazione di stringa (argomenti posizionali `/bin/sh` su Unix, PowerShell `CREATE_NO_WINDOW` con env vars su Windows) che attende la terminazione del PID precedente prima di rilanciare l'eseguibile — evitando la race condition con `tauri-plugin-single-instance` — ed esce con `app.exit(0)` (fallback `app.restart()` se lo spawn fallisce).
 
 ---
 

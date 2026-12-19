@@ -1,5 +1,6 @@
 import React from 'react';
 import { ChevronLeft, ChevronRight, Info, Loader2, Play } from 'lucide-react';
+import type { TmdbBackdropResult } from '@/services/tmdb';
 import { getContrastTextColor, useTheme } from '@/theme';
 import type { AnimeItem } from '@/types';
 import styles from './home.module.css';
@@ -8,6 +9,7 @@ export interface HeroBannerSectionProps {
   recommendedList: AnimeItem[];
   safeFocusedIndex: number;
   isHeroPlayLoading: boolean;
+  tmdbBackdrops?: Record<string, TmdbBackdropResult>;
   sectionRef?: React.RefObject<HTMLElement | null>;
   onSelectIndex: (index: number) => void;
   onPlayHero: (item: AnimeItem) => void;
@@ -18,6 +20,7 @@ export const HeroBannerSection = React.memo(function HeroBannerSection({
   recommendedList,
   safeFocusedIndex,
   isHeroPlayLoading,
+  tmdbBackdrops,
   sectionRef,
   onSelectIndex,
   onPlayHero,
@@ -30,7 +33,11 @@ export const HeroBannerSection = React.memo(function HeroBannerSection({
 
   const focusedItem = recommendedList[safeFocusedIndex] || recommendedList[0];
   const heroImage =
-    focusedItem.banner || focusedItem.image || focusedItem.thumbnail || '';
+    tmdbBackdrops?.[focusedItem.id]?.backdropUrl ||
+    focusedItem.banner ||
+    focusedItem.image ||
+    focusedItem.thumbnail ||
+    '';
 
   const goPrev = () => {
     const nextIdx =

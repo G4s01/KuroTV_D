@@ -22,6 +22,12 @@ import {
   scraperConfig,
 } from '@/services/scraper';
 import { initScraperDomainSync } from '@/services/queries';
+import {
+  clearTmdbBackdropCache,
+  fetchTmdbBackdropByTitle,
+  pickBestTmdbBackdrop,
+  buildTmdbSearchQueries,
+} from '@/services/tmdb';
 import { AppStorage, desktopStorageAdapter } from '@/services/storage';
 import { ThemeProvider } from '@/theme';
 
@@ -564,5 +570,75 @@ describe('Phase 3 — Desktop UI: Home, Explore, Filters, Favorites & History', 
     expect(screen.getByText('3 RISULTATI • PAGINA 2 DI 2')).toBeInTheDocument();
     expect(searchSpy).toHaveBeenCalledWith('Alpha', expect.anything(), 1);
     expect(searchSpy).toHaveBeenCalledWith('Alpha', expect.anything(), 2);
+  });
+
+  it('prefers TMDB animation 16:9 backdrops, builds fallback queries, and caches results', async () => {
+    clearTmdbBackdropCache();
+    expect(buildTmdbSearchQueries('Sousou no Frieren (SUB ITA)')).toEqual([
+      'Sousou no Frieren',
+    ]);
+    expect(buildTmdbSearchQueries('Jujutsu Kaisen 2nd Season')).toEqual([
+      'Jujutsu Kaisen 2nd Season',
+      'Jujutsu Kaisen',
+    ]);
+
+    const best = pickBestTmdbBackdrop(
+      [
+        {
+          id: 1,
+          media_type: 'movie',
+          title: 'Bleach Live',
+          backdrop_path: '/live.jpg',
+          genre_ids: [28],
+          popularity: 90,
+        },
+        {
+          id: 2,
+          media_type: 'tv',
+          name: 'Bleach',
+          backdrop_path: '/anime.jpg',
+          genre_ids: [16, 28],
+          origin_country: ['JP'],
+          popularity: 80,
+        },
+      ],
+      'Bleach'
+    );
+    expect(best?.tmdbId).toBe(2);
+    expect(best?.backdropUrl).toBe('https://image.tmdb.org/t/p/w1280/anime.jpg');
+    expect(best?.thumbUrl).toBe('https://image.tmdb.org/t/p/w780/anime.jpg');
+
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        results: [
+          {
+            id: 42,
+            media_type: 'tv',
+            name: 'Frieren',
+            backdrop_path: '/frieren-bg.jpg',
+            genre_ids: [16],
+            origin_country: ['JP'],
+            popularity: 100,
+          },
+        ],
+      }),
+    } as Response);
+
+    const first = await fetchTmdbBackdropByTitle('Frieren (SUB ITA)', {
+      token: 'test-token',
+      fetcher: mockFetch as unknown as typeof fetch,
+    });
+    const second = await fetchTmdbBackdropByTitle('Frieren (ITA)', {
+      token: 'test-token',
+      fetcher: mockFetch as unknown as typeof fetch,
+    });
+    expect(first?.backdropUrl).toBe('https://image.tmdb.org/t/p/w1280/frieren-bg.jpg');
+    expect(second?.backdropUrl).toBe('https://image.tmdb.org/t/p/w1280/frieren-bg.jpg');
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(mockFetch.mock.calls[0][1]?.headers).toEqual(
+      expect.objectContaining({ Authorization: 'Bearer test-token' })
+    );
+    clearTmdbBackdropCache();
   });
 });

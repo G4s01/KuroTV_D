@@ -146,6 +146,7 @@ jobs:
           VITE_OTA_TOKEN: ${{ secrets.OTA_SECRET_TOKEN }}
           VITE_KURO_TV_SECRET_TOKEN: ${{ secrets.OTA_SECRET_TOKEN }}
           VITE_MAL_CLIENT_ID: ${{ vars.VITE_MAL_CLIENT_ID || '' }}
+          VITE_TMDB_READ_TOKEN: ${{ secrets.VITE_TMDB_READ_TOKEN }}
           TARGET_TRIPLE: ${{ matrix.target }}
           BUNDLES: ${{ matrix.bundles }}
           IS_TAG_RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') }}
@@ -186,6 +187,7 @@ jobs:
           VITE_OTA_TOKEN: ${{ secrets.OTA_SECRET_TOKEN }}
           VITE_KURO_TV_SECRET_TOKEN: ${{ secrets.OTA_SECRET_TOKEN }}
           VITE_MAL_CLIENT_ID: ${{ vars.VITE_MAL_CLIENT_ID || '' }}
+          VITE_TMDB_READ_TOKEN: ${{ secrets.VITE_TMDB_READ_TOKEN }}
           TARGET_TRIPLE: ${{ matrix.target }}
           BUNDLES: ${{ matrix.bundles }}
           IS_TAG_RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') }}

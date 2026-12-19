@@ -34,9 +34,9 @@ Kuro è una suite coordinata per lo streaming anime su ogni schermo, senza dipen
 ## ✨ Funzionalità
 
 ### 🖥️ Esperienza Desktop OLED
-- **Barra di Navigazione Laterale (`76px`)**: accesso rapido al profilo KuroSync, scorciatoia MyAnimeList, Home, Preferiti, Cronologia (nascosta dinamicamente se disattivata) e Impostazioni con badge aggiornamento.
+- **Barra di Navigazione Laterale (`76px`)**: accesso rapido al profilo KuroSync, **Home**, **Palinsesto**, **MyAnimeList**, **Preferiti**, **Cronologia** (nascosta dinamicamente se disattivata) e **Impostazioni** con badge aggiornamento. L'intestazione Home (`sticky`, `64px`) è allineata al separatore della sidebar.
 - **Scheda Anime Master-Detail**: colonna sinistra con locandina, metadati e azioni rapide; colonna destra con trama, selezione server/batch e griglia episodi adattiva (layout compatto configurabile).
-- **Ergonomia Mouse & Tastiera**: scorciatoie globali (`Ctrl+K` / `/` ricerca, `Esc`, `Alt+←` / tasto indietro del mouse), preservazione dello stato di ricerca al ritorno dai dettagli e Impostazioni organizzate in hub e sottopagine dedicate.
+- **Ergonomia Mouse & Tastiera**: scorciatoie globali (`Ctrl+K` / `/` ricerca, `Esc`, `Alt+←` / tasto indietro del mouse), scroll verticale pulito nei caroselli (orizzontale via frecce hover, trackpad o `Shift + rotellina`), preservazione dello stato di ricerca al ritorno dai dettagli e Impostazioni organizzate in hub e sottopagine dedicate.
 
 ### 🎬 Video Player Desktop & Proxy HTTP Rust
 - **Motore Ibrido**: HTML5 `<video>` + `hls.js` alimentato da un **Proxy HTTP locale in Rust** (`127.0.0.1`) che inietta `Referer`, `Cookie` e `User-Agent` con supporto `Range` (`206 Partial Content`), più **rilevamento automatico e apertura opzionale in player esterni (`mpv` / `VLC`)**.
@@ -46,8 +46,8 @@ Kuro è una suite coordinata per lo streaming anime su ogni schermo, senza dipen
 
 ### 🔍 Catalogo, Ricerca Avanzata & Palinsesto
 - **Scraper AnimeWorld Rust + TS**: client HTTP `reqwest` con `CookieJar` persistente lato Rust accoppiato ai parser `cheerio/slim`.
-- **Home & Continua a Guardare (`IN PARI`)**: Hero Spotlight sincronizzato con i Raccomandati `#1`–`#8`, caroselli stagionali e promozione automatica ai nuovi episodi.
-- **Ricerca & Filtri**: cronologia con deduplicazione prefissi, 46 generi con logica `AND`, filtro Doppiati/Sottotitolati e palinsesto settimanale.
+- **Home & Continua a Guardare (`IN PARI`)**: Hero Spotlight e card Raccomandati in formato **16:9** con backdrop TMDB (opzionale tramite `VITE_TMDB_READ_TOKEN`, fallback automatico AnimeWorld) e overlay leggeri, caroselli stagionali e promozione automatica ai nuovi episodi.
+- **Ricerca & Filtri Desktop**: cronologia con deduplicazione prefissi, pannello filtri desktop (`2×2` + griglia 45 generi con ricerca rapida e logica `AND`), filtro Doppiati/Sottotitolati, risultati paginati con **caricamento infinito** (`CARICA ALTRI RISULTATI` / scroll) e palinsesto settimanale accessibile dalla sidebar.
 
 ### 📥 Download Offline su Filesystem Locale
 - **Coda Sequenziale FIFO in Rust**: un download attivo per volta con validazione MP4/HLS anti-corruzione, resume via `Range` e blocco SSRF sui redirect.
@@ -59,7 +59,7 @@ Kuro è una suite coordinata per lo streaming anime su ogni schermo, senza dipen
 
 ### 🖤 Design System OLED & OTA Minisign
 - **Nero Assoluto (`#000000`) & 5 Temi**: `OLED Puro` (`#E50914`), `Pikachu` (`#FAD61D`), `Orchidea` (`#E941FB`), `Rainbow` (`#73FEC8`) e `Personalizzato`, toggle Dark/Light istantaneo, contrasto dinamico YIQ e conferme in-app tramite `ConfirmModal`.
-- **Aggiornamenti OTA Firmati**: `tauri-plugin-updater` con verifica crittografica Minisign su Cloudflare Workers/R2 (`/desktop/latest.json`), modale di avviso all'avvio e installazione/riavvio dalla sottopagina *Informazioni*.
+- **Aggiornamenti OTA Firmati**: `tauri-plugin-updater` con verifica crittografica Minisign su Cloudflare Workers/R2 (`/desktop/latest.json`), modale di avviso all'avvio e installazione/riavvio automatico (compatibile con `single-instance` e `$APPIMAGE`) dalla sottopagina *Informazioni*.
 
 ---
 
@@ -101,6 +101,8 @@ node scripts/clean-r2-old-versions.mjs --dry-run
 
 > [!NOTE]
 > Il Cloudflare Worker unificato risiede in [`workers/kuro-tv/`](./workers/kuro-tv) e applica whitelist positiva su TV (`/`), Mobile (`/mobile/`) e Desktop (`/desktop/`), rispondendo `403 Forbidden` su tutte le rotte `secure-backups/`.
+>
+> Per abilitare gli sfondi 16:9 TMDB in sviluppo locale o in CI, impostare `VITE_TMDB_READ_TOKEN` (API Read Access Token TMDB) in `.env.local` (escluso da git) o come GitHub Actions secret `VITE_TMDB_READ_TOKEN`. In assenza del token, l'app utilizza automaticamente le immagini di AnimeWorld.
 
 ---
 

@@ -20,6 +20,7 @@ import {
   type ContinueWatchingItem,
   type SearchHistoryItem,
 } from '@/services/storage';
+import { fetchRecommendedTmdbBackdrops, hasTmdbReadToken } from '@/services/tmdb';
 import { getContrastTextColor, useTheme } from '@/theme';
 import type { AnimeItem, SearchFilter } from '@/types';
 import { ContinueWatchingSection } from './ContinueWatchingSection';
@@ -228,6 +229,16 @@ export const HomeView: React.FC<HomeViewProps> = ({
     }
     return (homeData?.all || []).slice(0, 8);
   }, [homeData]);
+
+  const recommendedKey = recommendedList.map((item) => item.id).join('|');
+  const { data: tmdbBackdrops } = useQuery({
+    queryKey: ['tmdb-backdrops', recommendedKey],
+    queryFn: ({ signal }) => fetchRecommendedTmdbBackdrops(recommendedList, { signal }),
+    enabled: recommendedList.length > 0 && hasTmdbReadToken(),
+    staleTime: 60 * 60 * 1000,
+    gcTime: 2 * 60 * 60 * 1000,
+    retry: 1,
+  });
 
   const safeFocusedIndex =
     recommendedList.length > 0
@@ -447,6 +458,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             recommendedList={recommendedList}
             safeFocusedIndex={safeFocusedIndex}
             isHeroPlayLoading={isHeroPlayLoading}
+            tmdbBackdrops={tmdbBackdrops}
             sectionRef={heroSectionRef}
             onSelectIndex={setFocusedIndex}
             onPlayHero={handlePlayHero}
@@ -456,6 +468,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <RecommendedCarouselSection
             recommendedList={recommendedList}
             safeFocusedIndex={safeFocusedIndex}
+            tmdbBackdrops={tmdbBackdrops}
             onSelectRecommended={handleSelectRecommended}
           />
 
