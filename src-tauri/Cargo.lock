@@ -1980,7 +1980,7 @@ dependencies = [
 
 [[package]]
 name = "kurotv-d"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "axum",
  "bytes",

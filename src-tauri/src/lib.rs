@@ -399,11 +399,14 @@ fn relaunch_app(app: tauri::AppHandle) {
             app.restart();
         }
     };
+    #[cfg(target_os = "linux")]
     let appimage_env = app
         .env()
         .appimage
         .clone()
         .or_else(|| std::env::var_os("APPIMAGE"));
+    #[cfg(not(target_os = "linux"))]
+    let appimage_env: Option<std::ffi::OsString> = None;
     let target_exe = resolve_relaunch_executable(appimage_env.as_deref(), current_exe);
     let current_pid = std::process::id();
 
