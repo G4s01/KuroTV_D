@@ -95,8 +95,14 @@ export class AnimeWorldScraperService {
     let url = '';
 
     if (typeof filter === 'string') {
-      const targetPage = page && page > 1 ? `&page=${page}` : '';
-      url = `${endpoints.searchPageUrl}${encodeURIComponent(filter.trim())}${targetPage}`;
+      // AnimeWorld's /search endpoint hard-caps results at 40 items (paginationMaxPage=1),
+      // while /filter?keyword=... returns the same ordering with full multi-page pagination.
+      const effectiveFilter: SearchFilter = {
+        query: filter.trim(),
+        ...(page && page > 1 ? { page } : {}),
+      };
+      const queryParams = buildFilterQuery(effectiveFilter);
+      url = `${endpoints.filter}${queryParams}`;
     } else {
       const effectiveFilter: SearchFilter =
         page && page > 1 && !filter.page ? { ...filter, page } : filter;

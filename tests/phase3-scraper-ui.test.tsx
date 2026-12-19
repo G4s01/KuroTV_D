@@ -10,6 +10,7 @@ import { HistoryView } from '@/components/history';
 import { RouterProvider } from '@/router';
 import {
   AnimeWorldScraper,
+  AnimeWorldScraperService,
   HttpClient,
   type HttpResponse,
   buildFilterQuery,
@@ -277,6 +278,86 @@ describe('Phase 3 — AnimeWorld HTML Parsers & Query Builder', () => {
     const parsedWrapper = parseSearchPage(pagingWrapperHtml, BASE_URL);
     expect(parsedWrapper.currentPage).toBe(2);
     expect(parsedWrapper.totalPages).toBe(8);
+
+    // Live AnimeWorld /filter last-page HTML: empty value with placeholder="2",
+    // explicit <span class="total">2</span> and paginationMaxPage=2, plus always-present #go-next-page=3
+    const liveFilterLastPageHtml = `
+      <div id="main">
+        <div class="film-list">
+          <div class="item"><a class="name" href="/play/one-piece.1">One Piece</a><img src="https://img/op.jpg"/></div>
+        </div>
+        <div class="paging-wrapper">
+          <a href="https://www.animeworld.ac/filter?keyword=one+piece&page=1" id="go-previous-page">Precedente</a>
+          <a href="https://www.animeworld.ac/filter?keyword=one+piece&page=3" id="go-next-page">Successiva</a>
+          <form id="paging-form">
+            <span>pagina</span>
+            <input id="page-input" type="number" name="page" placeholder="2" value="" />
+            <span>di</span>
+            <span class="total">2</span>
+          </form>
+        </div>
+        <script>
+          window.paginationUrl = "https://www.animeworld.ac/filter";
+          window.paginationMaxPage = parseInt("2");
+          window.paginationExistingQuery = "keyword=one+piece";
+        </script>
+      </div>
+    `;
+    const parsedLiveLast = parseSearchPage(liveFilterLastPageHtml, BASE_URL);
+    expect(parsedLiveLast.currentPage).toBe(2);
+    expect(parsedLiveLast.totalPages).toBe(2);
+
+    // Fallback to window.paginationMaxPage when .total element is absent
+    const scriptOnlyMaxHtml = `
+      <div id="main">
+        <div class="film-list">
+          <div class="item"><a class="name" href="/play/a.1">Anime A</a><img src="https://img/a.jpg"/></div>
+        </div>
+        <script>
+          window.paginationMaxPage = parseInt("159");
+        </script>
+      </div>
+    `;
+    const parsedScriptOnly = parseSearchPage(scriptOnlyMaxHtml, BASE_URL);
+    expect(parsedScriptOnly.currentPage).toBe(1);
+    expect(parsedScriptOnly.totalPages).toBe(159);
+  });
+
+  it('routes keyword search through /filter so results are not capped at 40 items', async () => {
+    const requestedUrls: string[] = [];
+    const client = new HttpClient({
+      transport: {
+        async send(url) {
+          requestedUrls.push(url);
+          return {
+            status: 200,
+            headers: {},
+            data: `
+              <div id="main">
+                <div class="film-list">
+                  <div class="item"><a class="name" href="/play/love-live.1">Love Live</a><img src="https://img/ll.jpg"/></div>
+                </div>
+                <div class="paging-wrapper">
+                  <input id="page-input" type="number" placeholder="${url.includes('page=2') ? '2' : '1'}" value="" />
+                  <span class="total">6</span>
+                </div>
+              </div>
+            `,
+          };
+        },
+      },
+    });
+    const scraper = new AnimeWorldScraperService(client);
+    const page1 = await scraper.searchAnime('love');
+    const page2 = await scraper.searchAnime('love', undefined, 2);
+
+    expect(requestedUrls[0]).toContain('/filter?keyword=love');
+    expect(requestedUrls[0]).not.toContain('/search?');
+    expect(requestedUrls[1]).toContain('/filter?keyword=love&page=2');
+    expect(page1.currentPage).toBe(1);
+    expect(page1.totalPages).toBe(6);
+    expect(page2.currentPage).toBe(2);
+    expect(page2.totalPages).toBe(6);
   });
 
   it('parses weekly schedule days, hero countdown, paused items and unscheduled releases', () => {

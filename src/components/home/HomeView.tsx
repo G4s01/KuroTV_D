@@ -199,8 +199,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
       };
       return AnimeWorldScraper.searchAnime(filter, signal, pageParam);
     },
-    getNextPageParam: (lastPage) =>
-      lastPage.currentPage < lastPage.totalPages ? lastPage.currentPage + 1 : undefined,
+    getNextPageParam: (lastPage, _allPages, lastPageParam) => {
+      if (!lastPage || lastPage.items.length === 0) return undefined;
+      const effectiveCurrent = Math.max(lastPage.currentPage || 1, lastPageParam || 1);
+      return effectiveCurrent < lastPage.totalPages ? effectiveCurrent + 1 : undefined;
+    },
     enabled: isSearchActive && hasSearchInput,
     staleTime: 5 * 60 * 1000,
   });

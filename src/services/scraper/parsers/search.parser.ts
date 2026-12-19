@@ -73,6 +73,7 @@ export function parseSearchPage(html: string, baseUrl: string): SearchResult {
 
   let totalPages = 1;
   let currentPage = 1;
+  let hasExplicitTotal = false;
 
   const extractPageFromHref = (href: string | undefined): number | null => {
     if (!href) return null;
@@ -82,6 +83,8 @@ export function parseSearchPage(html: string, baseUrl: string): SearchResult {
     return !isNaN(parsed) && parsed > 0 ? parsed : null;
   };
 
+  // Authoritative max page sources (AnimeWorld /filter renders both <span class="total">
+  // and `window.paginationMaxPage = parseInt("N")`).
   const totalEl = $(
     '.paging-wrapper .total, .paging .total, .pagination .total'
   ).first();
@@ -92,27 +95,43 @@ export function parseSearchPage(html: string, baseUrl: string): SearchResult {
       const parsedTotal = parseInt(match[1], 10);
       if (!isNaN(parsedTotal) && parsedTotal > 0) {
         totalPages = Math.max(totalPages, parsedTotal);
+        hasExplicitTotal = true;
       }
     }
   }
 
-  $('.paging-wrapper a, .pagination a, .paging a, a.next, #go-next-page, a[rel="next"]').each(
-    (_, a) => {
-      const $a = $(a);
-      const hrefPage = extractPageFromHref($a.attr('href'));
-      if (hrefPage && hrefPage > totalPages) {
-        totalPages = hrefPage;
-      }
-      const text = $a.text().trim();
-      if (/^\d+$/.test(text)) {
-        const pageNum = parseInt(text, 10);
-        if (!isNaN(pageNum) && pageNum > totalPages) {
-          totalPages = pageNum;
+  const maxPageScriptMatch = html.match(
+    /window\.paginationMaxPage\s*=\s*(?:parseInt\(\s*["']?(\d+)["']?\s*\)|(\d+))/i
+  );
+  if (maxPageScriptMatch) {
+    const rawMax = maxPageScriptMatch[1] || maxPageScriptMatch[2];
+    const parsedMax = rawMax ? parseInt(rawMax, 10) : NaN;
+    if (!isNaN(parsedMax) && parsedMax > 0) {
+      totalPages = hasExplicitTotal ? Math.max(totalPages, parsedMax) : parsedMax;
+      hasExplicitTotal = true;
+    }
+  }
+
+  if (!hasExplicitTotal) {
+    $('.paging-wrapper a, .pagination a, .paging a, a.next, #go-next-page, a[rel="next"]').each(
+      (_, a) => {
+        const $a = $(a);
+        const hrefPage = extractPageFromHref($a.attr('href'));
+        if (hrefPage && hrefPage > totalPages) {
+          totalPages = hrefPage;
+        }
+        const text = $a.text().trim();
+        if (/^\d+$/.test(text)) {
+          const pageNum = parseInt(text, 10);
+          if (!isNaN(pageNum) && pageNum > totalPages) {
+            totalPages = pageNum;
+          }
         }
       }
-    }
-  );
+    );
+  }
 
+  let hasExplicitCurrent = false;
   const activePageEl = $(
     '.paging-wrapper .current, .pagination .active, .paging .active, .pagination .current, .paging .current'
   ).first();
@@ -120,14 +139,34 @@ export function parseSearchPage(html: string, baseUrl: string): SearchResult {
     const parsedCurrent = parseInt(activePageEl.text().trim(), 10);
     if (!isNaN(parsedCurrent) && parsedCurrent > 0) {
       currentPage = parsedCurrent;
+      hasExplicitCurrent = true;
     }
-  } else {
-    const goToPageVal = parseInt(
-      String($('input#go-to-page, .paging-wrapper input[type="number"]').first().val() || ''),
-      10
-    );
-    if (!isNaN(goToPageVal) && goToPageVal > 0) {
-      currentPage = goToPageVal;
+  }
+
+  if (!hasExplicitCurrent) {
+    // AnimeWorld's /filter renders `<input id="page-input" placeholder="2" value="">`.
+    const pageInput = $(
+      'input#page-input, input#go-to-page, .paging-wrapper input[type="number"]'
+    ).first();
+    const rawVal = String(pageInput.val() || pageInput.attr('placeholder') || '').trim();
+    const parsedInput = parseInt(rawVal, 10);
+    if (!isNaN(parsedInput) && parsedInput > 0) {
+      currentPage = parsedInput;
+      hasExplicitCurrent = true;
+    }
+  }
+
+  if (!hasExplicitCurrent) {
+    const prevHrefPage = extractPageFromHref($('#go-previous-page').attr('href'));
+    if (prevHrefPage !== null && prevHrefPage >= 1) {
+      currentPage = prevHrefPage + 1;
+      hasExplicitCurrent = true;
+    } else {
+      const nextHrefPage = extractPageFromHref($('#go-next-page').attr('href'));
+      if (nextHrefPage !== null && nextHrefPage > 1) {
+        currentPage = nextHrefPage - 1;
+        hasExplicitCurrent = true;
+      }
     }
   }
 
@@ -135,14 +174,16 @@ export function parseSearchPage(html: string, baseUrl: string): SearchResult {
     totalPages = currentPage;
   }
 
-  const nextBtn = $(
-    '.paging-wrapper a.next:not(.disabled), .paging a.next:not(.disabled), .pagination a.next:not(.disabled), #go-next-page:not(.disabled), a[rel="next"]'
-  ).first();
-  if (nextBtn.length > 0) {
-    const nextHrefPage = extractPageFromHref(nextBtn.attr('href'));
-    const nextTarget = nextHrefPage || currentPage + 1;
-    if (nextTarget > totalPages) {
-      totalPages = nextTarget;
+  if (!hasExplicitTotal) {
+    const nextBtn = $(
+      '.paging-wrapper a.next:not(.disabled), .paging a.next:not(.disabled), .pagination a.next:not(.disabled), #go-next-page:not(.disabled), a[rel="next"]'
+    ).first();
+    if (nextBtn.length > 0) {
+      const nextHrefPage = extractPageFromHref(nextBtn.attr('href'));
+      const nextTarget = nextHrefPage || currentPage + 1;
+      if (nextTarget > totalPages) {
+        totalPages = nextTarget;
+      }
     }
   }
 

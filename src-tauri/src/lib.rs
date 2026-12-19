@@ -153,12 +153,169 @@ pub fn resolve_relaunch_executable(
     if let Some(appimage) = appimage_env {
         if !appimage.is_empty() {
             let candidate = std::path::PathBuf::from(appimage);
-            if candidate.is_file() {
-                return candidate;
+            let resolved = if candidate.is_relative() {
+                std::env::current_dir()
+                    .map(|cwd| cwd.join(&candidate))
+                    .unwrap_or(candidate)
+            } else {
+                candidate
+            };
+            if resolved.is_file() {
+                return resolved;
             }
         }
     }
     current_exe
+}
+
+#[cfg(unix)]
+const APPIMAGE_RUNTIME_VARS: &[&str] = &[
+    "APPDIR",
+    "APPIMAGE",
+    "ARGV0",
+    "OWD",
+    "APPIMAGE_EXTRACT_AND_RUN",
+    "APPIMAGE_UUID",
+    "TARGET_APPIMAGE",
+    "APPIMAGE_ORIGINAL_LD_LIBRARY_PATH",
+    "APPIMAGE_ORIGINAL_PATH",
+    "APPIMAGE_ORIGINAL_XDG_DATA_DIRS",
+    "APPIMAGE_ORIGINAL_PYTHONHOME",
+    "APPIMAGE_ORIGINAL_PYTHONPATH",
+    "APPIMAGE_ORIGINAL_PERLLIB",
+];
+
+#[cfg(unix)]
+const APPIMAGE_LIST_VARS: &[&str] = &[
+    "LD_LIBRARY_PATH",
+    "LD_PRELOAD",
+    "PATH",
+    "XDG_DATA_DIRS",
+    "XDG_CONFIG_DIRS",
+    "PKG_CONFIG_PATH",
+    "GI_TYPELIB_PATH",
+    "GST_PLUGIN_PATH",
+    "GST_PLUGIN_PATH_1_0",
+    "GST_PLUGIN_SYSTEM_PATH",
+    "GST_PLUGIN_SYSTEM_PATH_1_0",
+    "GTK_PATH",
+    "QT_PLUGIN_PATH",
+    "QML2_IMPORT_PATH",
+    "PYTHONPATH",
+    "PERLLIB",
+];
+
+#[cfg(unix)]
+fn is_inside_old_mount(value: &str, old_appdir: Option<&str>) -> bool {
+    if value.starts_with("/tmp/.mount_") {
+        return true;
+    }
+    if let Some(appdir) = old_appdir {
+        let trimmed = appdir.trim_end_matches('/');
+        if !trimmed.is_empty()
+            && (value == trimmed || value.starts_with(&format!("{trimmed}/")))
+        {
+            return true;
+        }
+    }
+    false
+}
+
+#[cfg(unix)]
+fn is_inside_old_mount_path(path: &std::path::Path, old_appdir: Option<&str>) -> bool {
+    is_inside_old_mount(&path.to_string_lossy(), old_appdir)
+}
+
+#[cfg(unix)]
+pub fn build_sanitized_unix_env(
+    raw_env: &[(std::ffi::OsString, std::ffi::OsString)],
+) -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
+    let old_appdir = raw_env
+        .iter()
+        .find(|(k, _)| k == "APPDIR")
+        .map(|(_, v)| v.to_string_lossy().into_owned())
+        .filter(|s| !s.is_empty());
+
+    let has_appimage_context = old_appdir.is_some()
+        || raw_env
+            .iter()
+            .any(|(k, v)| k == "APPIMAGE" && !v.is_empty());
+
+    if !has_appimage_context {
+        return raw_env.to_vec();
+    }
+
+    let mut sanitized = Vec::with_capacity(raw_env.len());
+    let mut has_path = false;
+
+    for (key, value) in raw_env {
+        let key_str = key.to_string_lossy();
+        if APPIMAGE_RUNTIME_VARS.iter().any(|&v| v == key_str.as_ref()) {
+            continue;
+        }
+
+        let val_str = value.to_string_lossy();
+        if APPIMAGE_LIST_VARS.iter().any(|&v| v == key_str.as_ref()) {
+            let kept: Vec<&str> = val_str
+                .split(':')
+                .filter(|seg| !seg.is_empty() && !is_inside_old_mount(seg, old_appdir.as_deref()))
+                .collect();
+            if key_str == "PATH" {
+                has_path = true;
+                let final_path = if kept.is_empty() {
+                    "/usr/local/bin:/usr/bin:/bin".to_string()
+                } else {
+                    kept.join(":")
+                };
+                sanitized.push((key.clone(), std::ffi::OsString::from(final_path)));
+            } else if !kept.is_empty() {
+                sanitized.push((key.clone(), std::ffi::OsString::from(kept.join(":"))));
+            }
+            continue;
+        }
+
+        // Drop any single-value variable pointing into the dying AppImage FUSE mount
+        // (e.g. GIO_MODULE_DIR, GDK_PIXBUF_MODULE_FILE, WEBKIT_EXEC_PATH, GST_PLUGIN_SCANNER, etc.).
+        if is_inside_old_mount(&val_str, old_appdir.as_deref()) {
+            continue;
+        }
+
+        sanitized.push((key.clone(), value.clone()));
+    }
+
+    if !has_path {
+        sanitized.push((
+            std::ffi::OsString::from("PATH"),
+            std::ffi::OsString::from("/usr/local/bin:/usr/bin:/bin"),
+        ));
+    }
+
+    sanitized
+}
+
+#[cfg(unix)]
+fn resolve_relaunch_working_dir(
+    owd: Option<&std::ffi::OsStr>,
+    home: Option<&std::ffi::OsStr>,
+    old_appdir: Option<&str>,
+) -> std::path::PathBuf {
+    if let Some(dir) = owd {
+        if !dir.is_empty() {
+            let path = std::path::PathBuf::from(dir);
+            if path.is_dir() && !is_inside_old_mount_path(&path, old_appdir) {
+                return path;
+            }
+        }
+    }
+    if let Some(dir) = home {
+        if !dir.is_empty() {
+            let path = std::path::PathBuf::from(dir);
+            if path.is_dir() && !is_inside_old_mount_path(&path, old_appdir) {
+                return path;
+            }
+        }
+    }
+    std::path::PathBuf::from("/")
 }
 
 fn spawn_detached_relaunch(target_exe: &std::path::Path, current_pid: u32) -> std::io::Result<()> {
@@ -167,16 +324,41 @@ fn spawn_detached_relaunch(target_exe: &std::path::Path, current_pid: u32) -> st
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
+        let raw_env: Vec<(std::ffi::OsString, std::ffi::OsString)> = std::env::vars_os().collect();
+        let old_appdir = raw_env
+            .iter()
+            .find(|(k, _)| k == "APPDIR")
+            .map(|(_, v)| v.to_string_lossy().into_owned())
+            .filter(|s| !s.is_empty());
+        let owd = raw_env.iter().find(|(k, _)| k == "OWD").map(|(_, v)| v.as_os_str());
+        let home = raw_env.iter().find(|(k, _)| k == "HOME").map(|(_, v)| v.as_os_str());
+        let work_dir = resolve_relaunch_working_dir(owd, home, old_appdir.as_deref());
+        let clean_env = build_sanitized_unix_env(&raw_env);
+
         // Pass PID and executable as positional args to avoid any shell string interpolation.
-        // Wait for the old PID to exit so tauri-plugin-single-instance releases its lock first.
-        Command::new("/bin/sh")
-            .args([
-                "-c",
-                "pid=\"$1\"; shift; i=0; while kill -0 \"$pid\" 2>/dev/null && [ $i -lt 80 ]; do sleep 0.1; i=$((i+1)); done; sleep 0.2; exec \"$@\"",
-                "--",
-            ])
-            .arg(current_pid.to_string())
+        // Wait for the old PID to exit so tauri-plugin-single-instance releases its D-Bus lock
+        // and the old AppImage FUSE mount is torn down before starting the new binary.
+        let script = "trap '' HUP; pid=\"$1\"; shift; i=0; while kill -0 \"$pid\" 2>/dev/null && [ \"$i\" -lt 100 ]; do sleep 0.1; i=$((i+1)); done; sleep 0.4; trap - HUP; exec \"$@\"";
+
+        let setsid_bin = ["/usr/bin/setsid", "/bin/setsid"]
+            .into_iter()
+            .find(|p| std::path::Path::new(p).is_file());
+
+        let mut cmd = if let Some(setsid) = setsid_bin {
+            let mut c = Command::new(setsid);
+            c.args(["-f", "/bin/sh", "-c", script, "--"]);
+            c
+        } else {
+            let mut c = Command::new("/bin/sh");
+            c.args(["-c", script, "--"]);
+            c
+        };
+
+        cmd.arg(current_pid.to_string())
             .arg(target_exe)
+            .current_dir(work_dir)
+            .env_clear()
+            .envs(clean_env)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -217,8 +399,12 @@ fn relaunch_app(app: tauri::AppHandle) {
             app.restart();
         }
     };
-    let target_exe =
-        resolve_relaunch_executable(std::env::var_os("APPIMAGE").as_deref(), current_exe);
+    let appimage_env = app
+        .env()
+        .appimage
+        .clone()
+        .or_else(|| std::env::var_os("APPIMAGE"));
+    let target_exe = resolve_relaunch_executable(appimage_env.as_deref(), current_exe);
     let current_pid = std::process::id();
 
     if spawn_detached_relaunch(&target_exe, current_pid).is_ok() {
@@ -392,5 +578,173 @@ mod tests {
         assert_eq!(resolved_none, fallback);
 
         let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn build_sanitized_unix_env_strips_old_appimage_mount_vars() {
+        use std::ffi::OsString;
+        let raw = vec![
+            (OsString::from("APPDIR"), OsString::from("/tmp/.mount_KuroTVabc")),
+            (OsString::from("APPIMAGE"), OsString::from("/home/user/KuroTV.AppImage")),
+            (OsString::from("ARGV0"), OsString::from("./KuroTV.AppImage")),
+            (OsString::from("OWD"), OsString::from("/home/user")),
+            (OsString::from("APPIMAGE_EXTRACT_AND_RUN"), OsString::from("1")),
+            (
+                OsString::from("LD_LIBRARY_PATH"),
+                OsString::from("/tmp/.mount_KuroTVabc/usr/lib:/usr/local/lib"),
+            ),
+            (
+                OsString::from("PATH"),
+                OsString::from("/tmp/.mount_KuroTVabc/usr/bin:/usr/bin:/bin"),
+            ),
+            (
+                OsString::from("XDG_DATA_DIRS"),
+                OsString::from("/tmp/.mount_KuroTVabc/usr/share:/usr/share"),
+            ),
+            (
+                OsString::from("GIO_MODULE_DIR"),
+                OsString::from("/tmp/.mount_KuroTVabc/usr/lib/gio/modules"),
+            ),
+            (
+                OsString::from("GDK_PIXBUF_MODULE_FILE"),
+                OsString::from("/tmp/.mount_KuroTVabc/usr/lib/gdk-pixbuf-2.0/loaders.cache"),
+            ),
+            (
+                OsString::from("WEBKIT_EXEC_PATH"),
+                OsString::from("/tmp/.mount_KuroTVabc/usr/lib/webkit2gtk-4.1"),
+            ),
+            (
+                OsString::from("GST_PLUGIN_SYSTEM_PATH_1_0"),
+                OsString::from("/tmp/.mount_KuroTVabc/usr/lib/gstreamer-1.0:/usr/lib/gstreamer-1.0"),
+            ),
+            (
+                OsString::from("CUSTOM_OLD_MOUNT"),
+                OsString::from("/tmp/.mount_other/lib/foo"),
+            ),
+            (OsString::from("DISPLAY"), OsString::from(":0")),
+            (OsString::from("HOME"), OsString::from("/home/user")),
+        ];
+
+        let sanitized = build_sanitized_unix_env(&raw);
+        let lookup = |k: &str| {
+            sanitized
+                .iter()
+                .find(|(ek, _)| ek == k)
+                .map(|(_, v)| v.to_string_lossy().into_owned())
+        };
+
+        assert_eq!(lookup("APPDIR"), None);
+        assert_eq!(lookup("APPIMAGE"), None);
+        assert_eq!(lookup("ARGV0"), None);
+        assert_eq!(lookup("OWD"), None);
+        assert_eq!(lookup("APPIMAGE_EXTRACT_AND_RUN"), None);
+        assert_eq!(lookup("GIO_MODULE_DIR"), None);
+        assert_eq!(lookup("GDK_PIXBUF_MODULE_FILE"), None);
+        assert_eq!(lookup("WEBKIT_EXEC_PATH"), None);
+        assert_eq!(lookup("CUSTOM_OLD_MOUNT"), None);
+
+        assert_eq!(lookup("LD_LIBRARY_PATH").as_deref(), Some("/usr/local/lib"));
+        assert_eq!(lookup("PATH").as_deref(), Some("/usr/bin:/bin"));
+        assert_eq!(lookup("XDG_DATA_DIRS").as_deref(), Some("/usr/share"));
+        assert_eq!(
+            lookup("GST_PLUGIN_SYSTEM_PATH_1_0").as_deref(),
+            Some("/usr/lib/gstreamer-1.0")
+        );
+        assert_eq!(lookup("DISPLAY").as_deref(), Some(":0"));
+        assert_eq!(lookup("HOME").as_deref(), Some("/home/user"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn build_sanitized_unix_env_noop_without_appimage_context() {
+        use std::ffi::OsString;
+        let raw = vec![
+            (OsString::from("HOME"), OsString::from("/home/user")),
+            (OsString::from("PATH"), OsString::from("/usr/bin:/bin")),
+            (OsString::from("DISPLAY"), OsString::from(":0")),
+        ];
+        assert_eq!(build_sanitized_unix_env(&raw), raw);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn resolve_relaunch_working_dir_avoids_old_mount() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("kurotv-relaunch-wd-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&temp_dir);
+
+        let home_dir = temp_dir.join("home");
+        let owd_dir = temp_dir.join("owd");
+        std::fs::create_dir_all(&home_dir).expect("create home");
+        std::fs::create_dir_all(&owd_dir).expect("create owd");
+
+        assert_eq!(
+            resolve_relaunch_working_dir(
+                Some(owd_dir.as_os_str()),
+                Some(home_dir.as_os_str()),
+                Some("/tmp/.mount_old"),
+            ),
+            owd_dir
+        );
+        assert_eq!(
+            resolve_relaunch_working_dir(
+                Some(std::ffi::OsStr::new("/tmp/.mount_old/usr")),
+                Some(home_dir.as_os_str()),
+                Some("/tmp/.mount_old"),
+            ),
+            home_dir
+        );
+        assert_eq!(
+            resolve_relaunch_working_dir(None, None, Some("/tmp/.mount_old")),
+            std::path::PathBuf::from("/")
+        );
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn spawn_detached_relaunch_runs_target_executable() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let temp_dir =
+            std::env::temp_dir().join(format!("kurotv-relaunch-run-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&temp_dir);
+        std::fs::create_dir_all(&temp_dir).expect("create temp dir");
+
+        let marker = temp_dir.join("restarted.txt");
+        let script = temp_dir.join("fake-app.sh");
+        std::fs::write(
+            &script,
+            format!("#!/bin/sh\necho ok > '{}'\n", marker.display()),
+        )
+        .expect("write script");
+        let mut perms = std::fs::metadata(&script).expect("meta").permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&script, perms).expect("chmod");
+
+        // Spawn and reap a short-lived process so its PID is guaranteed to be valid and already exited.
+        let mut exited_child = std::process::Command::new("/bin/true")
+            .spawn()
+            .expect("spawn /bin/true");
+        let dead_pid = exited_child.id();
+        let _ = exited_child.wait();
+
+        spawn_detached_relaunch(&script, dead_pid).expect("spawn detached relaunch");
+
+        let mut found = false;
+        for _ in 0..40 {
+            if marker.is_file() {
+                found = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+
+        let content = std::fs::read_to_string(&marker).unwrap_or_default();
+        let _ = std::fs::remove_dir_all(&temp_dir);
+        assert!(found, "detached relaunch did not execute target script");
+        assert_eq!(content.trim(), "ok");
     }
 }
