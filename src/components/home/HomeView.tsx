@@ -1,5 +1,5 @@
 import React from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle } from 'lucide-react';
 import { ConfirmModal } from '@/components/ConfirmModal';
 import { FilterBottomSheet, type FilterState } from '@/components/FilterBottomSheet';
@@ -61,6 +61,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [itemToRemove, setItemToRemove] = React.useState<ContinueWatchingItem | null>(null);
   const [focusedIndex, setFocusedIndex] = React.useState(0);
   const [isHeroPlayLoading, setIsHeroPlayLoading] = React.useState(false);
+  const heroSectionRef = React.useRef<HTMLElement | null>(null);
 
   // Search state (preserved when navigating to Detail & returning)
   const [isSearchActive, setIsSearchActive] = React.useState(false);
@@ -170,15 +171,19 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const hasSearchInput = Boolean(debouncedQuery || activeFilterCount > 0);
 
   const {
-    data: searchResults,
+    data: searchPagesData,
     isLoading: isSearchLoading,
     isError: isSearchError,
     refetch: refetchSearch,
-  } = useQuery({
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+  } = useInfiniteQuery({
     queryKey: ['home-search', debouncedQuery, filterState],
-    queryFn: async ({ signal }) => {
+    initialPageParam: 1,
+    queryFn: async ({ signal, pageParam }) => {
       if (debouncedQuery && activeFilterCount === 0) {
-        return AnimeWorldScraper.searchAnime(debouncedQuery, signal);
+        return AnimeWorldScraper.searchAnime(debouncedQuery, signal, pageParam);
       }
       const filter: SearchFilter = {
         query: debouncedQuery || undefined,
@@ -189,12 +194,33 @@ export const HomeView: React.FC<HomeViewProps> = ({
         order: filterState.sort,
         sort: filterState.sort,
         dub: filterState.dub,
+        page: pageParam,
       };
-      return AnimeWorldScraper.searchAnime(filter, signal);
+      return AnimeWorldScraper.searchAnime(filter, signal, pageParam);
     },
+    getNextPageParam: (lastPage) =>
+      lastPage.currentPage < lastPage.totalPages ? lastPage.currentPage + 1 : undefined,
     enabled: isSearchActive && hasSearchInput,
     staleTime: 5 * 60 * 1000,
   });
+
+  const flattenedSearchItems = React.useMemo<AnimeItem[]>(() => {
+    const pages = searchPagesData?.pages || [];
+    const seenIds = new Set<string>();
+    const combined: AnimeItem[] = [];
+    for (const page of pages) {
+      for (const item of page.items) {
+        if (!item?.id || seenIds.has(item.id)) continue;
+        seenIds.add(item.id);
+        combined.push(item);
+      }
+    }
+    return combined;
+  }, [searchPagesData]);
+
+  const lastSearchPage = searchPagesData?.pages?.[searchPagesData.pages.length - 1];
+  const searchCurrentPage = lastSearchPage?.currentPage || 1;
+  const searchTotalPages = lastSearchPage?.totalPages || 1;
 
   const recommendedList = React.useMemo<AnimeItem[]>(() => {
     if (homeData?.sliders && homeData.sliders.length > 0) {
@@ -207,6 +233,17 @@ export const HomeView: React.FC<HomeViewProps> = ({
     recommendedList.length > 0
       ? Math.min(focusedIndex, recommendedList.length - 1)
       : 0;
+
+  const handleSelectRecommended = React.useCallback((index: number) => {
+    setFocusedIndex(index);
+    const heroEl = heroSectionRef.current;
+    if (!heroEl || typeof heroEl.getBoundingClientRect !== 'function') return;
+    const rect = heroEl.getBoundingClientRect();
+    // If hero preview was scrolled above the sticky 64px header, bring it back into view
+    if (rect.top < 64 && typeof heroEl.scrollIntoView === 'function') {
+      heroEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, []);
 
   const handleRefresh = React.useCallback(async () => {
     await Promise.all([
@@ -341,7 +378,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
         }}
         onRefresh={handleRefresh}
         onOpenDownloads={() => navigate({ name: 'downloads' })}
-        onOpenSchedule={() => navigate({ name: 'explore' })}
       />
 
       {isSearchActive ? (
@@ -357,12 +393,21 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
           {hasSearchInput ? (
             <SearchResultsGrid
-              items={searchResults?.items || []}
+              items={flattenedSearchItems}
               isLoading={isSearchLoading}
               isError={isSearchError}
               numColumns={numColumns}
               cardWidth={cardWidth}
               cardHeight={cardHeight}
+              currentPage={searchCurrentPage}
+              totalPages={searchTotalPages}
+              hasNextPage={Boolean(hasNextPage)}
+              isFetchingNextPage={isFetchingNextPage}
+              onLoadMore={() => {
+                if (hasNextPage && !isFetchingNextPage) {
+                  void fetchNextPage();
+                }
+              }}
               onRetry={() => refetchSearch()}
               onNavigateToAnime={navigateToAnime}
             />
@@ -402,6 +447,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             recommendedList={recommendedList}
             safeFocusedIndex={safeFocusedIndex}
             isHeroPlayLoading={isHeroPlayLoading}
+            sectionRef={heroSectionRef}
             onSelectIndex={setFocusedIndex}
             onPlayHero={handlePlayHero}
             onNavigateToAnime={navigateToAnime}
@@ -410,7 +456,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <RecommendedCarouselSection
             recommendedList={recommendedList}
             safeFocusedIndex={safeFocusedIndex}
-            onSelectRecommended={setFocusedIndex}
+            onSelectRecommended={handleSelectRecommended}
           />
 
           <ContinueWatchingSection

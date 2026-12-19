@@ -126,6 +126,7 @@ KuroTV Desktop riproduce la parità funzionale completa di **KuroTV Mobile (`_Ku
    - Cache `SYNC_KNOWN_TOMBSTONES` + `prunePendingMutationsAgainstTombstones` + dominanza tombstones in `mergeLocalAndRemote()`.
 3. **Flussi di Connessione & Gestione Accessi**:
    - Connessione tramite URL + Master Password (con selettore profili Netflix-style), incolla link/stringa QR o decodifica immagine QR (`jsQR` / Rust `rqrr`), switch profilo atomico senza logout (`pullDelta(0)` prima di mutare lo storage locale), creazione profili in-app, autorizzazione Android TV (codice 6 caratteri) e gestione sessioni Web/Desktop/Mobile/TV (`GET/PUT/DELETE /api/devices`).
+   - La sezione `GESTIONE ACCESSI` (route `settings-subpage/devices`) **non** appare nell'hub principale Impostazioni: risiede esclusivamente dentro `SINCRONIZZAZIONE` (pulsante nella card KuroSync), è visibile e accessibile solo a sessione KuroSync attiva (`syncStatus.isConnected`), e con utente disconnesso la route ripiega su `SyncSettingsPageView`.
 
 ---
 
@@ -151,7 +152,7 @@ KuroTV Desktop riproduce la parità funzionale completa di **KuroTV Mobile (`_Ku
 3. **Runtime Linux AppImage & Hardening Corrente**:
    - `src-tauri/src/main.rs` imposta di default `WEBKIT_DISABLE_DMABUF_RENDERER=1` quando `APPIMAGE` è definita e la variabile non è già valorizzata dall'utente.
    - `validate_upstream_url` condivisa tra `stream_proxy.rs` e `downloader.rs` blocca SSRF verso loopback/RFC1918/link-local/metadata anche sui redirect; CORS del proxy locale ristretto alle sole origin WebView/Tauri fidate.
-   - Impostazioni organizzate in Hub & Spoke (`SettingsHubView` + 8 sottopagine: `appearance`, `playback`, `sync`, `devices`, `downloads`, `source`, `history`, `about`) con `UpdateModal`, `detect_external_players` e `relaunch_app`.
+   - Impostazioni organizzate in Hub & Spoke a tutta larghezza desktop (`container: settings-page / inline-size`, senza `max-width` rigidi che restringono `.pageContainer` in flex column): `SettingsHubView` espone 8 card bilanciate (`1 → 2 → 4` colonne: 7 sottopagine + scorciatoia `MYANIMELIST`), sottopagine multi-colonna (`cardsGrid` / `splitColumns`) con `devices` annidata dentro `sync` (vedi §7.3), `UpdateModal`, `detect_external_players` e `relaunch_app`.
 
 ---
 

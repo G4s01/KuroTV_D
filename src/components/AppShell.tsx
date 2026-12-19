@@ -362,6 +362,7 @@ export const AppShell: React.FC = () => {
       {!isPlayerRoute && !isPlayerPip && (
         <TabletNavigationRail
           activeTab={activeTab}
+          isExploreActive={currentRoute.name === 'explore'}
           isMalActive={currentRoute.name === 'mal'}
           isHistoryEnabled={isHistoryEnabled}
           hasPendingUpdate={hasPendingUpdate}
@@ -381,7 +382,12 @@ export const AppShell: React.FC = () => {
             if (syncStatus.isConnected) setRailProfileOpen(true);
             else setRailConnectOpen(true);
           }}
-          onMalPress={() => navigate({ name: 'mal' })}
+          onExplorePress={() => {
+            if (currentRoute.name !== 'explore') navigate({ name: 'explore' });
+          }}
+          onMalPress={() => {
+            if (currentRoute.name !== 'mal') navigate({ name: 'mal' });
+          }}
         />
       )}
 

@@ -78,8 +78,9 @@ describe('Phase 1 — Responsive Desktop Layout', () => {
 });
 
 describe('Phase 1 — Core UI Primitives', () => {
-  it('renders TabletNavigationRail and respects dynamic History visibility', () => {
+  it('renders TabletNavigationRail in expected order and respects dynamic History visibility', () => {
     const onSelectTab = vi.fn();
+    const onExplorePress = vi.fn();
     const { rerender } = render(
       <TabletNavigationRail
         activeTab="home"
@@ -89,6 +90,7 @@ describe('Phase 1 — Core UI Primitives', () => {
         hasPendingUpdate={true}
         onSelectTab={onSelectTab}
         onProfilePress={vi.fn()}
+        onExplorePress={onExplorePress}
         onMalPress={vi.fn()}
       />
     );
@@ -96,6 +98,19 @@ describe('Phase 1 — Core UI Primitives', () => {
     expect(screen.getByText('K')).toBeInTheDocument();
     expect(screen.getByLabelText('CRONOLOGIA')).toBeInTheDocument();
     expect(screen.getByLabelText('APRI LISTE MYANIMELIST (CONNESSO)')).toBeInTheDocument();
+
+    const navButtons = screen.getByLabelText('SEZIONI PRINCIPALI').querySelectorAll('button');
+    expect(Array.from(navButtons).map((b) => b.getAttribute('aria-label'))).toEqual([
+      'HOME',
+      'PALINSESTO SETTIMANALE',
+      'APRI LISTE MYANIMELIST (CONNESSO)',
+      'PREFERITI',
+      'CRONOLOGIA',
+      'IMPOSTAZIONI - AGGIORNAMENTO DISPONIBILE',
+    ]);
+
+    fireEvent.click(screen.getByLabelText('PALINSESTO SETTIMANALE'));
+    expect(onExplorePress).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByLabelText('PREFERITI'));
     expect(onSelectTab).toHaveBeenCalledWith('favorites');
@@ -108,6 +123,7 @@ describe('Phase 1 — Core UI Primitives', () => {
         isMalConnected={false}
         onSelectTab={onSelectTab}
         onProfilePress={vi.fn()}
+        onExplorePress={onExplorePress}
         onMalPress={vi.fn()}
       />
     );

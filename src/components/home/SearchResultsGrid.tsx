@@ -1,5 +1,5 @@
 import React from 'react';
-import { AlertCircle, SearchX } from 'lucide-react';
+import { AlertCircle, Loader2, SearchX } from 'lucide-react';
 import { AnimeCard } from '@/components/AnimeCard';
 import { AnimeCardSkeleton } from '@/components/skeleton';
 import { getContrastTextColor, useTheme } from '@/theme';
@@ -13,6 +13,11 @@ export interface SearchResultsGridProps {
   numColumns: number;
   cardWidth: number;
   cardHeight: number;
+  currentPage?: number;
+  totalPages?: number;
+  hasNextPage?: boolean;
+  isFetchingNextPage?: boolean;
+  onLoadMore?: () => void;
   onRetry: () => void;
   onNavigateToAnime: (animeId: string, title?: string) => void;
 }
@@ -24,13 +29,37 @@ export const SearchResultsGrid = React.memo(function SearchResultsGrid({
   numColumns,
   cardWidth,
   cardHeight,
+  currentPage = 1,
+  totalPages = 1,
+  hasNextPage = false,
+  isFetchingNextPage = false,
+  onLoadMore,
   onRetry,
   onNavigateToAnime,
 }: SearchResultsGridProps) {
   const { theme } = useTheme();
+  const sentinelRef = React.useRef<HTMLDivElement | null>(null);
   const gridStyle: React.CSSProperties = {
     gridTemplateColumns: `repeat(${numColumns}, ${cardWidth}px)`,
   };
+
+  React.useEffect(() => {
+    if (!hasNextPage || isFetchingNextPage || !onLoadMore) return;
+    if (typeof IntersectionObserver === 'undefined') return;
+    const node = sentinelRef.current;
+    if (!node) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          onLoadMore();
+        }
+      },
+      { rootMargin: '280px 0px' }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [hasNextPage, isFetchingNextPage, onLoadMore, items.length]);
 
   if (isLoading) {
     return (
@@ -77,17 +106,52 @@ export const SearchResultsGrid = React.memo(function SearchResultsGrid({
     );
   }
 
+  const pageSummary =
+    totalPages > 1 ? ` • PAGINA ${currentPage} DI ${totalPages}` : '';
+
   return (
-    <div className={styles.resultsGrid} style={gridStyle}>
-      {items.map((item) => (
-        <AnimeCard
-          key={item.id}
-          anime={item}
-          width={cardWidth}
-          height={cardHeight}
-          onPress={() => onNavigateToAnime(item.id, item.title)}
-        />
-      ))}
+    <div className={styles.resultsContainer}>
+      <div className={styles.resultsMetaBar}>
+        <p className={styles.resultsCountText}>
+          {items.length} {items.length === 1 ? 'RISULTATO' : 'RISULTATI'}
+          {pageSummary}
+        </p>
+      </div>
+
+      <div className={styles.resultsGrid} style={gridStyle}>
+        {items.map((item) => (
+          <AnimeCard
+            key={item.id}
+            anime={item}
+            width={cardWidth}
+            height={cardHeight}
+            onPress={() => onNavigateToAnime(item.id, item.title)}
+          />
+        ))}
+      </div>
+
+      {hasNextPage && onLoadMore && (
+        <>
+          <div ref={sentinelRef} className={styles.loadMoreSentinel} aria-hidden="true" />
+          <div className={styles.loadMoreRow}>
+            <button
+              type="button"
+              className={styles.loadMoreBtn}
+              onClick={onLoadMore}
+              disabled={isFetchingNextPage}
+            >
+              {isFetchingNextPage && (
+                <Loader2 size={15} className={styles.refreshSpin} aria-hidden="true" />
+              )}
+              <span>
+                {isFetchingNextPage
+                  ? 'CARICAMENTO ALTRI RISULTATI...'
+                  : `CARICA ALTRI RISULTATI (${currentPage}/${totalPages})`}
+              </span>
+            </button>
+          </div>
+        </>
+      )}
     </div>
   );
 });

@@ -8,6 +8,7 @@ export interface HeroBannerSectionProps {
   recommendedList: AnimeItem[];
   safeFocusedIndex: number;
   isHeroPlayLoading: boolean;
+  sectionRef?: React.RefObject<HTMLElement | null>;
   onSelectIndex: (index: number) => void;
   onPlayHero: (item: AnimeItem) => void;
   onNavigateToAnime: (animeId: string, title?: string) => void;
@@ -17,6 +18,7 @@ export const HeroBannerSection = React.memo(function HeroBannerSection({
   recommendedList,
   safeFocusedIndex,
   isHeroPlayLoading,
+  sectionRef,
   onSelectIndex,
   onPlayHero,
   onNavigateToAnime,
@@ -44,11 +46,13 @@ export const HeroBannerSection = React.memo(function HeroBannerSection({
 
   return (
     <section
+      ref={sectionRef}
       aria-label="IN EVIDENZA"
       className={styles.heroContainer}
     >
       {heroImage && (
         <img
+          key={`${focusedItem.id}-${safeFocusedIndex}`}
           src={heroImage}
           alt={focusedItem.title}
           className={styles.heroImage}

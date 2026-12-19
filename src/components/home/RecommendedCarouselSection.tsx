@@ -31,14 +31,6 @@ export const RecommendedCarouselSection = React.memo(function RecommendedCarouse
 
   const primaryContrast = getContrastTextColor(theme.colors.primary);
 
-  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    const el = trackRef.current;
-    if (!el) return;
-    if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && el.scrollWidth > el.clientWidth) {
-      el.scrollLeft += e.deltaY;
-    }
-  };
-
   const scrollByStep = (direction: -1 | 1) => {
     trackRef.current?.scrollBy({ left: direction * 360, behavior: 'smooth' });
   };
@@ -67,7 +59,7 @@ export const RecommendedCarouselSection = React.memo(function RecommendedCarouse
           <ChevronLeft size={16} aria-hidden="true" />
         </button>
 
-        <div ref={trackRef} className={styles.carouselTrack} onWheel={handleWheel}>
+        <div ref={trackRef} className={styles.carouselTrack}>
           {recommendedList.map((item, index) => {
             const isFocused = index === safeFocusedIndex;
             const img = item.thumbnail || item.banner || item.image || '';

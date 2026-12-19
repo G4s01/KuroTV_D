@@ -74,32 +74,75 @@ export function parseSearchPage(html: string, baseUrl: string): SearchResult {
   let totalPages = 1;
   let currentPage = 1;
 
-  const totalEl = $('.paging .total, .pagination .total, .total').first();
+  const extractPageFromHref = (href: string | undefined): number | null => {
+    if (!href) return null;
+    const match = href.match(/[?&]page=(\d+)/i);
+    if (!match || !match[1]) return null;
+    const parsed = parseInt(match[1], 10);
+    return !isNaN(parsed) && parsed > 0 ? parsed : null;
+  };
+
+  const totalEl = $(
+    '.paging-wrapper .total, .paging .total, .pagination .total'
+  ).first();
   if (totalEl.length > 0) {
     const text = totalEl.text().trim();
     const match = text.match(/(?:di|\/)\s*(\d+)/i) || text.match(/(\d+)\s*$/);
     if (match && match[1]) {
       const parsedTotal = parseInt(match[1], 10);
       if (!isNaN(parsedTotal) && parsedTotal > 0) {
-        totalPages = parsedTotal;
+        totalPages = Math.max(totalPages, parsedTotal);
       }
     }
-  } else {
-    $('.pagination a, .paging a').each((_, a) => {
-      const pageNum = parseInt($(a).text().trim(), 10);
-      if (!isNaN(pageNum) && pageNum > totalPages) {
-        totalPages = pageNum;
-      }
-    });
   }
 
+  $('.paging-wrapper a, .pagination a, .paging a, a.next, #go-next-page, a[rel="next"]').each(
+    (_, a) => {
+      const $a = $(a);
+      const hrefPage = extractPageFromHref($a.attr('href'));
+      if (hrefPage && hrefPage > totalPages) {
+        totalPages = hrefPage;
+      }
+      const text = $a.text().trim();
+      if (/^\d+$/.test(text)) {
+        const pageNum = parseInt(text, 10);
+        if (!isNaN(pageNum) && pageNum > totalPages) {
+          totalPages = pageNum;
+        }
+      }
+    }
+  );
+
   const activePageEl = $(
-    '.pagination .active, .paging .active, .pagination .current'
+    '.paging-wrapper .current, .pagination .active, .paging .active, .pagination .current, .paging .current'
   ).first();
   if (activePageEl.length > 0) {
     const parsedCurrent = parseInt(activePageEl.text().trim(), 10);
-    if (!isNaN(parsedCurrent)) {
+    if (!isNaN(parsedCurrent) && parsedCurrent > 0) {
       currentPage = parsedCurrent;
+    }
+  } else {
+    const goToPageVal = parseInt(
+      String($('input#go-to-page, .paging-wrapper input[type="number"]').first().val() || ''),
+      10
+    );
+    if (!isNaN(goToPageVal) && goToPageVal > 0) {
+      currentPage = goToPageVal;
+    }
+  }
+
+  if (totalPages === 1 && currentPage > 1) {
+    totalPages = currentPage;
+  }
+
+  const nextBtn = $(
+    '.paging-wrapper a.next:not(.disabled), .paging a.next:not(.disabled), .pagination a.next:not(.disabled), #go-next-page:not(.disabled), a[rel="next"]'
+  ).first();
+  if (nextBtn.length > 0) {
+    const nextHrefPage = extractPageFromHref(nextBtn.attr('href'));
+    const nextTarget = nextHrefPage || currentPage + 1;
+    if (nextTarget > totalPages) {
+      totalPages = nextTarget;
     }
   }
 

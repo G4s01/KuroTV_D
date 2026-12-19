@@ -254,6 +254,23 @@ describe('Phase 3 — AnimeWorld HTML Parsers & Query Builder', () => {
     expect(params.get('status')).toBe('1');
     expect(params.get('sort')).toBe('6');
     expect(params.get('page')).toBe('2');
+
+    // AnimeWorld paging-wrapper with href?page=N and go-to-page input
+    const pagingWrapperHtml = `
+      <div id="main">
+        <div class="film-list">
+          <div class="item"><a class="name" href="/play/naruto.1">Naruto</a><img src="https://img/n.jpg"/></div>
+        </div>
+        <div class="paging-wrapper">
+          <input id="go-to-page" value="2" />
+          <a id="go-next-page" href="/search?keyword=naruto&page=3">Next</a>
+          <a href="/search?keyword=naruto&page=8">8</a>
+        </div>
+      </div>
+    `;
+    const parsedWrapper = parseSearchPage(pagingWrapperHtml, BASE_URL);
+    expect(parsedWrapper.currentPage).toBe(2);
+    expect(parsedWrapper.totalPages).toBe(8);
   });
 
   it('parses weekly schedule days, hero countdown, paused items and unscheduled releases', () => {
@@ -408,7 +425,7 @@ describe('Phase 3 — Desktop UI: Home, Explore, Filters, Favorites & History', 
     expect(screen.getByText('Giovedì Show')).toBeInTheDocument();
   });
 
-  it('supports FilterBottomSheet multi-genre selection and apply', () => {
+  it('supports FilterBottomSheet multi-genre selection, quick genre search, and apply', () => {
     const onApply = vi.fn();
     render(
       <ThemeProvider>
@@ -423,15 +440,20 @@ describe('Phase 3 — Desktop UI: Home, Explore, Filters, Favorites & History', 
     );
 
     expect(ANIME_GENRES.length).toBeGreaterThanOrEqual(45);
-    fireEvent.click(screen.getByRole('button', { name: 'Azione' }));
+    const genreInput = screen.getByLabelText('FILTRA ELENCO GENERI');
+    fireEvent.change(genreInput, { target: { value: 'fanta' } });
+    expect(screen.getByRole('button', { name: 'Fantasy' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Azione' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Fantasy' }));
+    fireEvent.click(screen.getByLabelText('PULISCI FILTRO GENERI'));
+    fireEvent.click(screen.getByRole('button', { name: 'Azione' }));
     fireEvent.click(screen.getByRole('button', { name: 'DOPPIATI' }));
     fireEvent.click(screen.getByRole('button', { name: 'SERIE TV' }));
     fireEvent.click(screen.getByRole('button', { name: 'APPLICA FILTRI' }));
 
     expect(onApply).toHaveBeenCalledWith(
       expect.objectContaining({
-        genres: ['1', '9'],
+        genres: ['9', '1'],
         dub: '1',
         type: '0',
       })
@@ -496,5 +518,51 @@ describe('Phase 3 — Desktop UI: Home, Explore, Filters, Favorites & History', 
     await waitFor(() =>
       expect(screen.getByText('NESSUNA USCITA PREVISTA IN QUESTO GIORNO')).toBeInTheDocument()
     );
+  });
+
+  it('loads additional search pages in HomeView and deduplicates overlapping results', async () => {
+    vi.spyOn(AnimeWorldScraper, 'getHomePage').mockResolvedValue(
+      parseHomePage(HOME_HTML_FIXTURE, BASE_URL)
+    );
+    const searchSpy = vi
+      .spyOn(AnimeWorldScraper, 'searchAnime')
+      .mockImplementation(async (_filter, _signal, page = 1) => {
+        if (page === 1) {
+          return {
+            items: [
+              { id: 'res-1', title: 'Alpha Anime', thumbnail: '', link: 'https://example.com/1', genres: [] },
+              { id: 'res-2', title: 'Beta Anime', thumbnail: '', link: 'https://example.com/2', genres: [] },
+            ],
+            currentPage: 1,
+            totalPages: 2,
+          };
+        }
+        return {
+          items: [
+            { id: 'res-2', title: 'Beta Anime', thumbnail: '', link: 'https://example.com/2', genres: [] },
+            { id: 'res-3', title: 'Gamma Anime', thumbnail: '', link: 'https://example.com/3', genres: [] },
+          ],
+          currentPage: 2,
+          totalPages: 2,
+        };
+      });
+
+    renderWithProviders(<AppShell />);
+    await waitFor(() =>
+      expect(screen.getByText('RACCOMANDATI')).toBeInTheDocument()
+    );
+
+    const searchInput = screen.getByLabelText('CERCA ANIME');
+    fireEvent.focus(searchInput);
+    fireEvent.change(searchInput, { target: { value: 'Alpha' } });
+
+    await waitFor(() => expect(screen.getByText('Alpha Anime')).toBeInTheDocument());
+    expect(screen.getByText('2 RISULTATI • PAGINA 1 DI 2')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /CARICA ALTRI RISULTATI/i }));
+    await waitFor(() => expect(screen.getByText('Gamma Anime')).toBeInTheDocument());
+    expect(screen.getByText('3 RISULTATI • PAGINA 2 DI 2')).toBeInTheDocument();
+    expect(searchSpy).toHaveBeenCalledWith('Alpha', expect.anything(), 1);
+    expect(searchSpy).toHaveBeenCalledWith('Alpha', expect.anything(), 2);
   });
 });

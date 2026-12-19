@@ -1,5 +1,5 @@
 import React from 'react';
-import { SlidersHorizontal, X } from 'lucide-react';
+import { Search, SlidersHorizontal, X } from 'lucide-react';
 import { getContrastTextColor, useTheme } from '@/theme';
 import styles from './FilterBottomSheet.module.css';
 
@@ -112,6 +112,7 @@ export const FilterBottomSheet: React.FC<FilterBottomSheetProps> = ({
   const [selectedType, setSelectedType] = React.useState<string | undefined>(filters.type);
   const [selectedStatus, setSelectedStatus] = React.useState<string | undefined>(filters.status);
   const [selectedSort, setSelectedSort] = React.useState<string | undefined>(filters.sort);
+  const [genreSearch, setGenreSearch] = React.useState('');
 
   React.useEffect(() => {
     if (filters.genres && filters.genres.length > 0) {
@@ -125,6 +126,9 @@ export const FilterBottomSheet: React.FC<FilterBottomSheetProps> = ({
     setSelectedType(filters.type);
     setSelectedStatus(filters.status);
     setSelectedSort(filters.sort);
+    if (!isVisible) {
+      setGenreSearch('');
+    }
   }, [filters, isVisible]);
 
   React.useEffect(() => {
@@ -218,8 +222,14 @@ export const FilterBottomSheet: React.FC<FilterBottomSheetProps> = ({
     setSelectedType(undefined);
     setSelectedStatus(undefined);
     setSelectedSort(undefined);
+    setGenreSearch('');
     onReset();
   };
+
+  const normalizedGenreQuery = genreSearch.trim().toLowerCase();
+  const visibleGenres = normalizedGenreQuery
+    ? ANIME_GENRES.filter((genre) => genre.label.toLowerCase().includes(normalizedGenreQuery))
+    : ANIME_GENRES;
 
   return (
     <dialog
@@ -261,55 +271,114 @@ export const FilterBottomSheet: React.FC<FilterBottomSheetProps> = ({
       </div>
 
       <div className={styles.body}>
-        {renderSingleSelectSection('AUDIO', ANIME_DUB, selectedDub, setSelectedDub)}
-        {renderSingleSelectSection('FORMATO', ANIME_TYPES, selectedType, setSelectedType)}
-        {renderSingleSelectSection('STATO', ANIME_STATUSES, selectedStatus, setSelectedStatus)}
-        {renderSingleSelectSection('ORDINAMENTO', ANIME_SORTS, selectedSort, setSelectedSort)}
+        <div className={styles.primaryFiltersGrid}>
+          {renderSingleSelectSection('AUDIO', ANIME_DUB, selectedDub, setSelectedDub)}
+          {renderSingleSelectSection('STATO', ANIME_STATUSES, selectedStatus, setSelectedStatus)}
+          {renderSingleSelectSection('FORMATO', ANIME_TYPES, selectedType, setSelectedType)}
+          {renderSingleSelectSection('ORDINAMENTO', ANIME_SORTS, selectedSort, setSelectedSort)}
+        </div>
 
         <div className={styles.section}>
-          <h3 className={styles.sectionTitle}>
-            GENERI ({ANIME_GENRES.length} • MODALITÀ AND)
-          </h3>
-          <div className={styles.chipGrid}>
-            {ANIME_GENRES.map((genre) => {
-              const active = selectedGenres.includes(genre.id);
-              return (
+          <div className={styles.sectionHeaderRow}>
+            <div className={styles.sectionTitleGroup}>
+              <h3 className={styles.sectionTitle}>
+                GENERI ({ANIME_GENRES.length} • MODALITÀ AND)
+              </h3>
+              {selectedGenres.length > 0 && (
+                <>
+                  <span
+                    className={styles.countPill}
+                    style={{ background: theme.colors.primary, color: primaryContrast }}
+                  >
+                    {selectedGenres.length}
+                  </span>
+                  <button
+                    type="button"
+                    className={styles.sectionClearBtn}
+                    onClick={() => setSelectedGenres([])}
+                  >
+                    AZZERA
+                  </button>
+                </>
+              )}
+            </div>
+
+            <div className={styles.genreSearchWrap}>
+              <Search size={13} color={theme.colors.textMuted} aria-hidden="true" />
+              <input
+                type="search"
+                className={`${styles.genreSearchInput} kuro-raw-text`}
+                placeholder="FILTRA GENERI..."
+                value={genreSearch}
+                onChange={(e) => setGenreSearch(e.target.value)}
+                aria-label="FILTRA ELENCO GENERI"
+              />
+              {genreSearch.length > 0 && (
                 <button
-                  key={genre.id}
                   type="button"
-                  className={styles.chip}
-                  aria-pressed={active}
-                  style={
-                    active
-                      ? {
-                          background: theme.colors.primary,
-                          borderColor: theme.colors.primary,
-                          color: primaryContrast,
-                        }
-                      : undefined
-                  }
-                  onClick={() => toggleGenre(genre.id)}
+                  className={styles.genreClearSearchBtn}
+                  onClick={() => setGenreSearch('')}
+                  aria-label="PULISCI FILTRO GENERI"
                 >
-                  {genre.label}
+                  <X size={12} aria-hidden="true" />
                 </button>
-              );
-            })}
+              )}
+            </div>
           </div>
+
+          {visibleGenres.length > 0 ? (
+            <div className={styles.genreGrid}>
+              {visibleGenres.map((genre) => {
+                const active = selectedGenres.includes(genre.id);
+                return (
+                  <button
+                    key={genre.id}
+                    type="button"
+                    className={styles.chip}
+                    aria-pressed={active}
+                    style={
+                      active
+                        ? {
+                            background: theme.colors.primary,
+                            borderColor: theme.colors.primary,
+                            color: primaryContrast,
+                          }
+                        : undefined
+                    }
+                    onClick={() => toggleGenre(genre.id)}
+                  >
+                    {genre.label}
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <p className={styles.noGenreMatch}>
+              NESSUN GENERE CORRISPONDE A &ldquo;{genreSearch.trim().toUpperCase()}&rdquo;
+            </p>
+          )}
         </div>
       </div>
 
       <div className={styles.footer}>
-        <button type="button" className={styles.resetBtn} onClick={handleReset}>
-          AZZERA TUTTO
-        </button>
-        <button
-          type="button"
-          className={styles.applyBtn}
-          style={{ background: theme.colors.primary, color: primaryContrast }}
-          onClick={handleApply}
-        >
-          APPLICA FILTRI
-        </button>
+        <span className={styles.footerSummary}>
+          {activeCount > 0
+            ? `${activeCount} ${activeCount === 1 ? 'FILTRO SELEZIONATO' : 'FILTRI SELEZIONATI'}`
+            : 'NESSUN FILTRO ATTIVO'}
+        </span>
+        <div className={styles.footerActions}>
+          <button type="button" className={styles.resetBtn} onClick={handleReset}>
+            AZZERA TUTTO
+          </button>
+          <button
+            type="button"
+            className={styles.applyBtn}
+            style={{ background: theme.colors.primary, color: primaryContrast }}
+            onClick={handleApply}
+          >
+            APPLICA FILTRI
+          </button>
+        </div>
       </div>
     </dialog>
   );

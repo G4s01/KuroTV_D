@@ -88,15 +88,19 @@ export class AnimeWorldScraperService {
 
   public async searchAnime(
     filter: SearchFilter | string,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    page?: number
   ): Promise<SearchResult> {
     const endpoints = scraperConfig.getEndpoints();
     let url = '';
 
     if (typeof filter === 'string') {
-      url = `${endpoints.searchPageUrl}${encodeURIComponent(filter.trim())}`;
+      const targetPage = page && page > 1 ? `&page=${page}` : '';
+      url = `${endpoints.searchPageUrl}${encodeURIComponent(filter.trim())}${targetPage}`;
     } else {
-      const queryParams = buildFilterQuery(filter);
+      const effectiveFilter: SearchFilter =
+        page && page > 1 && !filter.page ? { ...filter, page } : filter;
+      const queryParams = buildFilterQuery(effectiveFilter);
       url = `${endpoints.filter}${queryParams}`;
     }
 

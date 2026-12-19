@@ -25,14 +25,6 @@ export const HomeSection = React.memo(function HomeSection({
 
   if (!items || items.length === 0) return null;
 
-  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    const el = trackRef.current;
-    if (!el) return;
-    if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && el.scrollWidth > el.clientWidth) {
-      el.scrollLeft += e.deltaY;
-    }
-  };
-
   const scrollByStep = (direction: -1 | 1) => {
     trackRef.current?.scrollBy({ left: direction * 520, behavior: 'smooth' });
   };
@@ -64,7 +56,7 @@ export const HomeSection = React.memo(function HomeSection({
           <ChevronLeft size={16} aria-hidden="true" />
         </button>
 
-        <div ref={trackRef} className={styles.carouselTrack} onWheel={handleWheel}>
+        <div ref={trackRef} className={styles.carouselTrack}>
           {items.map((item, idx) => (
             <AnimeCard
               key={`${title}-${item.id}-${idx}`}

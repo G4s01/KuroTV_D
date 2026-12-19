@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowUp, Clock, Heart, Home, LogIn, Settings } from 'lucide-react';
+import { ArrowUp, Calendar, Clock, Heart, Home, LogIn, Settings } from 'lucide-react';
 import malIconUrl from '@/assets/icons/myanimelist.svg';
 import type { PrimaryTab } from '@/router';
 import styles from './TabletNavigationRail.module.css';
@@ -14,6 +14,7 @@ export interface RailSyncStatus {
 
 export interface TabletNavigationRailProps {
   activeTab: PrimaryTab;
+  isExploreActive?: boolean;
   isMalActive?: boolean;
   isHistoryEnabled: boolean;
   syncStatus: RailSyncStatus;
@@ -21,12 +22,14 @@ export interface TabletNavigationRailProps {
   hasPendingUpdate?: boolean;
   onSelectTab: (tab: PrimaryTab) => void;
   onProfilePress: () => void;
+  onExplorePress?: () => void;
   onMalPress: () => void;
 }
 
 export const TabletNavigationRail: React.FC<TabletNavigationRailProps> = React.memo(
   function TabletNavigationRail({
     activeTab,
+    isExploreActive = false,
     isMalActive = false,
     isHistoryEnabled,
     syncStatus,
@@ -34,6 +37,7 @@ export const TabletNavigationRail: React.FC<TabletNavigationRailProps> = React.m
     hasPendingUpdate = false,
     onSelectTab,
     onProfilePress,
+    onExplorePress,
     onMalPress,
   }) {
     const activeProfileName = syncStatus.profileName?.trim();
@@ -81,25 +85,27 @@ export const TabletNavigationRail: React.FC<TabletNavigationRailProps> = React.m
         <nav className={styles.navList} aria-label="SEZIONI PRINCIPALI">
           <button
             type="button"
-            className={`${styles.navItem} ${!isMalActive && activeTab === 'home' ? styles.navItemActive : ''}`}
+            className={`${styles.navItem} ${!isMalActive && !isExploreActive && activeTab === 'home' ? styles.navItemActive : ''}`}
             onClick={() => onSelectTab('home')}
             title="HOME"
             aria-label="HOME"
-            aria-current={!isMalActive && activeTab === 'home' ? 'page' : undefined}
+            aria-current={!isMalActive && !isExploreActive && activeTab === 'home' ? 'page' : undefined}
           >
             <Home size={22} aria-hidden="true" />
           </button>
 
-          <button
-            type="button"
-            className={`${styles.navItem} ${!isMalActive && activeTab === 'favorites' ? styles.navItemActive : ''}`}
-            onClick={() => onSelectTab('favorites')}
-            title="PREFERITI"
-            aria-label="PREFERITI"
-            aria-current={!isMalActive && activeTab === 'favorites' ? 'page' : undefined}
-          >
-            <Heart size={22} aria-hidden="true" />
-          </button>
+          {onExplorePress && (
+            <button
+              type="button"
+              className={`${styles.navItem} ${isExploreActive ? styles.navItemActive : ''}`}
+              onClick={onExplorePress}
+              title="PALINSESTO SETTIMANALE"
+              aria-label="PALINSESTO SETTIMANALE"
+              aria-current={isExploreActive ? 'page' : undefined}
+            >
+              <Calendar size={22} aria-hidden="true" />
+            </button>
+          )}
 
           <button
             type="button"
@@ -122,14 +128,25 @@ export const TabletNavigationRail: React.FC<TabletNavigationRailProps> = React.m
             </span>
           </button>
 
+          <button
+            type="button"
+            className={`${styles.navItem} ${!isMalActive && !isExploreActive && activeTab === 'favorites' ? styles.navItemActive : ''}`}
+            onClick={() => onSelectTab('favorites')}
+            title="PREFERITI"
+            aria-label="PREFERITI"
+            aria-current={!isMalActive && !isExploreActive && activeTab === 'favorites' ? 'page' : undefined}
+          >
+            <Heart size={22} aria-hidden="true" />
+          </button>
+
           {isHistoryEnabled && (
             <button
               type="button"
-              className={`${styles.navItem} ${!isMalActive && activeTab === 'history' ? styles.navItemActive : ''}`}
+              className={`${styles.navItem} ${!isMalActive && !isExploreActive && activeTab === 'history' ? styles.navItemActive : ''}`}
               onClick={() => onSelectTab('history')}
               title="CRONOLOGIA"
               aria-label="CRONOLOGIA"
-              aria-current={!isMalActive && activeTab === 'history' ? 'page' : undefined}
+              aria-current={!isMalActive && !isExploreActive && activeTab === 'history' ? 'page' : undefined}
             >
               <Clock size={22} aria-hidden="true" />
             </button>
@@ -137,13 +154,13 @@ export const TabletNavigationRail: React.FC<TabletNavigationRailProps> = React.m
 
           <button
             type="button"
-            className={`${styles.navItem} ${!isMalActive && activeTab === 'settings' ? styles.navItemActive : ''}`}
+            className={`${styles.navItem} ${!isMalActive && !isExploreActive && activeTab === 'settings' ? styles.navItemActive : ''}`}
             onClick={() => onSelectTab('settings')}
             title={hasPendingUpdate ? 'IMPOSTAZIONI (AGGIORNAMENTO DISPONIBILE)' : 'IMPOSTAZIONI'}
             aria-label={
               hasPendingUpdate ? 'IMPOSTAZIONI - AGGIORNAMENTO DISPONIBILE' : 'IMPOSTAZIONI'
             }
-            aria-current={!isMalActive && activeTab === 'settings' ? 'page' : undefined}
+            aria-current={!isMalActive && !isExploreActive && activeTab === 'settings' ? 'page' : undefined}
           >
             <Settings size={22} aria-hidden="true" />
             {hasPendingUpdate && (

@@ -1,7 +1,6 @@
 import React from 'react';
 import {
   ArrowLeft,
-  Calendar,
   CloudDownload,
   RefreshCw,
   Search,
@@ -27,7 +26,6 @@ export interface HomeAppBarProps {
   onOpenFilters: () => void;
   onRefresh: () => void;
   onOpenDownloads: () => void;
-  onOpenSchedule: () => void;
 }
 
 export const HomeAppBar = React.memo(function HomeAppBar({
@@ -45,7 +43,6 @@ export const HomeAppBar = React.memo(function HomeAppBar({
   onOpenFilters,
   onRefresh,
   onOpenDownloads,
-  onOpenSchedule,
 }: HomeAppBarProps) {
   const { theme } = useTheme();
   const primaryContrast = getContrastTextColor(theme.colors.primary);
@@ -162,17 +159,6 @@ export const HomeAppBar = React.memo(function HomeAppBar({
               {activeFilterCount}
             </span>
           )}
-        </button>
-
-        <button
-          type="button"
-          className={styles.actionBtn}
-          onClick={onOpenSchedule}
-          title="PALINSESTO SETTIMANALE"
-          aria-label="PALINSESTO SETTIMANALE"
-        >
-          <Calendar size={15} aria-hidden="true" />
-          <span>PALINSESTO</span>
         </button>
 
         {!isSearchActive && (
