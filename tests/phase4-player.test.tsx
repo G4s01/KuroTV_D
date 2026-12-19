@@ -1,6 +1,6 @@
 import React from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AniSkipButton } from '@/components/AniSkipButton';
 import { ServerBottomSheet } from '@/components/ServerBottomSheet';
@@ -281,6 +281,95 @@ describe('Phase 4 — Timeline Chapters, Formatting & Playback State Machine', (
     expect(onSeek).toHaveBeenCalledWith(110);
   });
 
+  it('shows timeline preview bubble on cursor hover without dragging and hides on leave', () => {
+    const { rerender } = render(
+      <PlayerTimeline
+        duration={1000}
+        currentTime={100}
+        primaryColor="#E50914"
+        onSeek={vi.fn()}
+        thumbnail="https://img.example.com/poster.jpg"
+        previewVideoUrl="http://127.0.0.1:45678/stream?url=ep1.mp4&token=abc"
+        aniSkipResults={POST_CREDITS_SKIPS}
+      />
+    );
+
+    const slider = screen.getByRole('slider', { name: 'TIMELINE VIDEO' });
+    vi.spyOn(slider, 'getBoundingClientRect').mockReturnValue({
+      x: 0,
+      y: 0,
+      left: 0,
+      top: 0,
+      right: 1000,
+      bottom: 36,
+      width: 1000,
+      height: 36,
+      toJSON: () => ({}),
+    });
+
+    const createPointer = (type: string, clientX: number, clientY: number, pointerId = 1) => {
+      const evt = new MouseEvent(type, { bubbles: true, cancelable: true, clientX, clientY });
+      Object.defineProperty(evt, 'pointerId', { value: pointerId });
+      return evt;
+    };
+
+    expect(screen.queryByTestId('timeline-preview-bubble')).not.toBeInTheDocument();
+
+    // Hover at 50% (500s = 08:20, delta +06:40)
+    act(() => {
+      slider.dispatchEvent(createPointer('pointerover', 500, 18));
+      slider.dispatchEvent(createPointer('pointermove', 500, 18));
+    });
+    const bubble = screen.getByTestId('timeline-preview-bubble');
+    expect(bubble).toBeInTheDocument();
+    expect(bubble).toHaveTextContent('08:20');
+    expect(bubble).toHaveTextContent('+06:40');
+    expect(bubble).toHaveTextContent('[EPISODIO]');
+    expect(bubble.querySelector('canvas')).not.toBeNull();
+    expect(bubble.querySelector('img')).toHaveAttribute('src', 'https://img.example.com/poster.jpg');
+
+    // Move cursor to 12% (120s = 02:00 inside OP chapter)
+    act(() => {
+      slider.dispatchEvent(createPointer('pointermove', 120, 18));
+    });
+    expect(bubble).toHaveTextContent('02:00');
+    expect(bubble).toHaveTextContent('[SIGLA INIZIALE]');
+
+    // Broken thumbnail cleanly falls back without broken <img>
+    const img = bubble.querySelector('img');
+    expect(img).not.toBeNull();
+    fireEvent.error(img!);
+    expect(bubble.querySelector('img')).toBeNull();
+
+    // Leaving hides preview
+    fireEvent.pointerLeave(slider);
+    expect(screen.queryByTestId('timeline-preview-bubble')).not.toBeInTheDocument();
+
+    // Release drag outside track hides preview
+    act(() => {
+      slider.dispatchEvent(createPointer('pointerdown', 300, 18, 1));
+    });
+    expect(screen.getByTestId('timeline-preview-bubble')).toBeInTheDocument();
+    act(() => {
+      slider.dispatchEvent(createPointer('pointerup', 300, 200, 1));
+    });
+    expect(screen.queryByTestId('timeline-preview-bubble')).not.toBeInTheDocument();
+
+    // No bubble when duration is 0
+    rerender(
+      <PlayerTimeline
+        duration={0}
+        currentTime={0}
+        primaryColor="#E50914"
+        onSeek={vi.fn()}
+      />
+    );
+    act(() => {
+      slider.dispatchEvent(createPointer('pointermove', 500, 18));
+    });
+    expect(screen.queryByTestId('timeline-preview-bubble')).not.toBeInTheDocument();
+  });
+
   it('distinguishes external pauses from buffering and escalates stall recovery thresholds', () => {
     const externalPause = resolvePlayingChangeState({
       playing: false,
@@ -474,5 +563,83 @@ describe('Phase 4 — ServerBottomSheet & VideoPlayerView Desktop Integration', 
       screen.getByRole('button', { name: 'ESPANDI DA PICTURE IN PICTURE' })
     );
     await waitFor(() => expect(onPipChange).toHaveBeenCalledWith(false));
+  });
+
+  it('auto-hides player OSD after 3.5s even while currentTime advances during playback', async () => {
+    vi.spyOn(AnimeWorldScraper, 'getAnimeDetail').mockResolvedValue(MOCK_DETAIL);
+    vi.spyOn(AnimeWorldScraper, 'resolveEpisodeVideo').mockResolvedValue({
+      url: 'https://cdn.example.com/ep1.mp4',
+      format: 'mp4',
+      headers: {},
+      serverName: 'AnimeWorld Server',
+      serverId: '9',
+    });
+
+    const { container } = renderWithProviders(
+      <VideoPlayerView
+        animeId={MOCK_DETAIL.id}
+        episodeId="ep-1"
+        episodeNumber={1}
+        animeTitle={MOCK_DETAIL.title}
+      />
+    );
+
+    await waitFor(() =>
+      expect(AnimeWorldScraper.resolveEpisodeVideo).toHaveBeenCalled()
+    );
+    await waitFor(() =>
+      expect(screen.queryByText(/CARICAMENTO STREAM/i)).not.toBeInTheDocument()
+    );
+
+    vi.useFakeTimers();
+    try {
+      const osd = screen.getByTestId('player-osd-layer');
+      const video = container.querySelector('video')!;
+      Object.defineProperty(video, 'duration', { value: 1200, configurable: true });
+      Object.defineProperty(video, 'paused', { value: false, configurable: true });
+
+      // Re-arm the auto-hide timer under fake timers via mouse movement
+      act(() => {
+        fireEvent.mouseMove(osd.parentElement!);
+      });
+      expect(osd.className).not.toMatch(/osdHidden/);
+
+      // Simulate timeupdate firing continuously while playing
+      let t = 1;
+      for (let i = 0; i < 16; i += 1) {
+        t += 0.25;
+        Object.defineProperty(video, 'currentTime', { value: t, configurable: true });
+        act(() => {
+          fireEvent.timeUpdate(video);
+          vi.advanceTimersByTime(250);
+        });
+      }
+
+      // After 4s total, OSD must have auto-hidden despite continuous timeupdate
+      expect(osd.className).toMatch(/osdHidden/);
+
+      // Moving the mouse restores OSD
+      act(() => {
+        fireEvent.mouseMove(osd.parentElement!);
+      });
+      expect(osd.className).not.toMatch(/osdHidden/);
+
+      // Hovering footer keeps OSD visible indefinitely
+      const footer = osd.querySelector('footer')!;
+      act(() => {
+        fireEvent.pointerEnter(footer);
+        vi.advanceTimersByTime(5000);
+      });
+      expect(osd.className).not.toMatch(/osdHidden/);
+
+      // Leaving footer re-arms auto-hide
+      act(() => {
+        fireEvent.pointerLeave(footer);
+        vi.advanceTimersByTime(3600);
+      });
+      expect(osd.className).toMatch(/osdHidden/);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

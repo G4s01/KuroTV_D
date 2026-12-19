@@ -1,6 +1,49 @@
 import React from 'react';
+import { Film } from 'lucide-react';
 import type { AniSkipResult } from '@/types';
 import styles from './player.module.css';
+
+const PREVIEW_WIDTH = 160;
+const PREVIEW_HEIGHT = 90;
+const PREVIEW_SEEK_TIMEOUT_MS = 4000;
+
+function drawVideoFrameCover(
+  video: HTMLVideoElement,
+  canvas: HTMLCanvasElement
+): boolean {
+  if (video.readyState < 2 || video.videoWidth <= 0 || video.videoHeight <= 0) {
+    return false;
+  }
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return false;
+
+  const vw = video.videoWidth;
+  const vh = video.videoHeight;
+  const cw = canvas.width;
+  const ch = canvas.height;
+  const videoRatio = vw / vh;
+  const canvasRatio = cw / ch;
+
+  let sx = 0;
+  let sy = 0;
+  let sw = vw;
+  let sh = vh;
+
+  if (videoRatio > canvasRatio) {
+    sw = vh * canvasRatio;
+    sx = (vw - sw) / 2;
+  } else if (videoRatio < canvasRatio) {
+    sh = vw / canvasRatio;
+    sy = (vh - sh) / 2;
+  }
+
+  try {
+    ctx.drawImage(video, sx, sy, sw, sh, 0, 0, cw, ch);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export function formatTime(seconds: number): string {
   if (typeof seconds !== 'number' || Number.isNaN(seconds) || !Number.isFinite(seconds) || seconds < 0) {
@@ -332,6 +375,8 @@ export interface PlayerTimelineProps {
   primaryColor: string;
   onSeek: (targetTime: number) => void;
   thumbnail?: string;
+  previewVideoUrl?: string;
+  isLocalSource?: boolean;
   onScrubbingChange?: (isScrubbing: boolean) => void;
   aniSkipResults?: AniSkipResult[];
 }
@@ -342,12 +387,25 @@ export const PlayerTimeline = React.memo<PlayerTimelineProps>(function PlayerTim
   primaryColor,
   onSeek,
   thumbnail,
+  previewVideoUrl,
+  isLocalSource = false,
   onScrubbingChange,
   aniSkipResults,
 }) {
   const trackRef = React.useRef<HTMLDivElement>(null);
+  const previewVideoRef = React.useRef<HTMLVideoElement | null>(null);
+  const previewCanvasRef = React.useRef<HTMLCanvasElement | null>(null);
+  const previewBufferCanvasRef = React.useRef<HTMLCanvasElement | null>(null);
+  const isPreviewSeekingRef = React.useRef(false);
+  const pendingPreviewTimeRef = React.useRef<number | null>(null);
+  const lastSeekedPreviewTimeRef = React.useRef<number | null>(null);
+  const previewDebounceRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const previewTimeoutRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const [isDragging, setIsDragging] = React.useState(false);
   const [hoverInfo, setHoverInfo] = React.useState<{ time: number; ratio: number } | null>(null);
+  const [hasDecodedFrame, setHasDecodedFrame] = React.useState(false);
+  const [thumbFailed, setThumbFailed] = React.useState(false);
   const scrubBaseTimeRef = React.useRef(currentTime);
   const lastThrottleRef = React.useRef(0);
 
@@ -355,6 +413,167 @@ export const PlayerTimeline = React.memo<PlayerTimelineProps>(function PlayerTim
     () => computeTimelineChapters(duration, aniSkipResults, primaryColor),
     [duration, aniSkipResults, primaryColor]
   );
+
+  React.useEffect(() => {
+    setThumbFailed(false);
+  }, [thumbnail]);
+
+  const clearPreviewTimers = React.useCallback(() => {
+    if (previewDebounceRef.current) {
+      clearTimeout(previewDebounceRef.current);
+      previewDebounceRef.current = null;
+    }
+    if (previewTimeoutRef.current) {
+      clearTimeout(previewTimeoutRef.current);
+      previewTimeoutRef.current = null;
+    }
+  }, []);
+
+  const performPreviewSeek = React.useCallback(
+    (rawTime: number) => {
+      const video = previewVideoRef.current;
+      if (!video || !previewVideoUrl || duration <= 0) return;
+      if (video.readyState < 1) {
+        pendingPreviewTimeRef.current = rawTime;
+        return;
+      }
+
+      const clamped = Math.max(0, Math.min(duration - 0.1, rawTime));
+      const quantized = Math.round(clamped * 2) / 2;
+      if (
+        lastSeekedPreviewTimeRef.current !== null &&
+        Math.abs(quantized - lastSeekedPreviewTimeRef.current) < 0.45
+      ) {
+        return;
+      }
+
+      if (isPreviewSeekingRef.current) {
+        pendingPreviewTimeRef.current = quantized;
+        return;
+      }
+
+      isPreviewSeekingRef.current = true;
+      lastSeekedPreviewTimeRef.current = quantized;
+      if (previewTimeoutRef.current) clearTimeout(previewTimeoutRef.current);
+      previewTimeoutRef.current = setTimeout(() => {
+        isPreviewSeekingRef.current = false;
+        const queued = pendingPreviewTimeRef.current;
+        pendingPreviewTimeRef.current = null;
+        if (queued !== null) {
+          performPreviewSeek(queued);
+        }
+      }, PREVIEW_SEEK_TIMEOUT_MS);
+
+      try {
+        video.currentTime = quantized;
+      } catch {
+        isPreviewSeekingRef.current = false;
+        if (previewTimeoutRef.current) {
+          clearTimeout(previewTimeoutRef.current);
+          previewTimeoutRef.current = null;
+        }
+      }
+    },
+    [duration, previewVideoUrl]
+  );
+
+  const requestPreviewFrame = React.useCallback(
+    (targetTime: number) => {
+      if (!previewVideoUrl || duration <= 0) return;
+      if (previewDebounceRef.current) {
+        clearTimeout(previewDebounceRef.current);
+      }
+      const delayMs = isLocalSource ? 20 : 65;
+      if (!isPreviewSeekingRef.current && delayMs <= 20) {
+        performPreviewSeek(targetTime);
+        return;
+      }
+      previewDebounceRef.current = setTimeout(() => {
+        previewDebounceRef.current = null;
+        performPreviewSeek(targetTime);
+      }, delayMs);
+    },
+    [duration, isLocalSource, performPreviewSeek, previewVideoUrl]
+  );
+
+  const handlePreviewSeeked = React.useCallback(() => {
+    if (previewTimeoutRef.current) {
+      clearTimeout(previewTimeoutRef.current);
+      previewTimeoutRef.current = null;
+    }
+    isPreviewSeekingRef.current = false;
+
+    const video = previewVideoRef.current;
+    if (video) {
+      if (!previewBufferCanvasRef.current) {
+        const buf = document.createElement('canvas');
+        buf.width = PREVIEW_WIDTH;
+        buf.height = PREVIEW_HEIGHT;
+        previewBufferCanvasRef.current = buf;
+      }
+      const drawn = drawVideoFrameCover(video, previewBufferCanvasRef.current);
+      if (drawn) {
+        setHasDecodedFrame(true);
+        const visibleCanvas = previewCanvasRef.current;
+        if (visibleCanvas) {
+          const ctx = visibleCanvas.getContext('2d');
+          ctx?.drawImage(previewBufferCanvasRef.current, 0, 0, visibleCanvas.width, visibleCanvas.height);
+        }
+      }
+    }
+
+    const queued = pendingPreviewTimeRef.current;
+    pendingPreviewTimeRef.current = null;
+    if (queued !== null) {
+      performPreviewSeek(queued);
+    }
+  }, [performPreviewSeek]);
+
+  const handlePreviewLoadedMetadata = React.useCallback(() => {
+    const queued = pendingPreviewTimeRef.current;
+    pendingPreviewTimeRef.current = null;
+    if (queued !== null) {
+      performPreviewSeek(queued);
+    }
+  }, [performPreviewSeek]);
+
+  // Reset preview decoder state whenever the playable source changes
+  React.useEffect(() => {
+    clearPreviewTimers();
+    isPreviewSeekingRef.current = false;
+    pendingPreviewTimeRef.current = null;
+    lastSeekedPreviewTimeRef.current = null;
+    setHasDecodedFrame(false);
+
+    if (previewBufferCanvasRef.current) {
+      const ctx = previewBufferCanvasRef.current.getContext('2d');
+      ctx?.clearRect(0, 0, previewBufferCanvasRef.current.width, previewBufferCanvasRef.current.height);
+    }
+
+    const video = previewVideoRef.current;
+    return () => {
+      clearPreviewTimers();
+      if (video) {
+        try {
+          video.pause();
+          video.removeAttribute('src');
+          video.load();
+        } catch {
+          // ignore cleanup errors in non-media test environments
+        }
+      }
+    };
+  }, [clearPreviewTimers, previewVideoUrl]);
+
+  // Blit cached preview frame immediately when preview bubble mounts on hover
+  React.useEffect(() => {
+    if (!hoverInfo || !hasDecodedFrame) return;
+    const visibleCanvas = previewCanvasRef.current;
+    const bufferCanvas = previewBufferCanvasRef.current;
+    if (!visibleCanvas || !bufferCanvas) return;
+    const ctx = visibleCanvas.getContext('2d');
+    ctx?.drawImage(bufferCanvas, 0, 0, visibleCanvas.width, visibleCanvas.height);
+  }, [hoverInfo !== null, hasDecodedFrame]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const computeAtClientX = (clientX: number): { time: number; ratio: number } => {
     const rect = trackRef.current?.getBoundingClientRect();
@@ -365,12 +584,20 @@ export const PlayerTimeline = React.memo<PlayerTimelineProps>(function PlayerTim
     return { time: ratio * duration, ratio };
   };
 
+  const handlePointerEnter = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (duration <= 0) return;
+    const { time, ratio } = computeAtClientX(e.clientX);
+    setHoverInfo({ time, ratio });
+    requestPreviewFrame(time);
+  };
+
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
     const { time, ratio } = computeAtClientX(e.clientX);
     scrubBaseTimeRef.current = currentTime;
     setIsDragging(true);
     setHoverInfo({ time, ratio });
+    requestPreviewFrame(time);
     onScrubbingChange?.(true);
     e.currentTarget.setPointerCapture?.(e.pointerId);
     onSeek(time);
@@ -381,6 +608,7 @@ export const PlayerTimeline = React.memo<PlayerTimelineProps>(function PlayerTim
     if (duration <= 0) return;
     const { time, ratio } = computeAtClientX(e.clientX);
     setHoverInfo({ time, ratio });
+    requestPreviewFrame(time);
 
     if (isDragging) {
       const now = Date.now();
@@ -397,6 +625,17 @@ export const PlayerTimeline = React.memo<PlayerTimelineProps>(function PlayerTim
     setIsDragging(false);
     onScrubbingChange?.(false);
     onSeek(time);
+    const rect = trackRef.current?.getBoundingClientRect();
+    const isInsideTrack =
+      rect &&
+      e.clientX >= rect.left &&
+      e.clientX <= rect.right &&
+      e.clientY >= rect.top &&
+      e.clientY <= rect.bottom;
+    if (!isInsideTrack) {
+      setHoverInfo(null);
+      clearPreviewTimers();
+    }
   };
 
   const activeTime = isDragging && hoverInfo ? hoverInfo.time : currentTime;
@@ -414,6 +653,7 @@ export const PlayerTimeline = React.memo<PlayerTimelineProps>(function PlayerTim
     : null;
 
   const barHeight = isDragging || hoverInfo ? 7 : 5;
+  const showFallbackThumb = Boolean(thumbnail && !thumbFailed);
 
   return (
     <div
@@ -425,12 +665,16 @@ export const PlayerTimeline = React.memo<PlayerTimelineProps>(function PlayerTim
       aria-valuemax={Math.max(0, Math.round(duration))}
       aria-valuenow={Math.round(activeTime)}
       className={styles.timelineWrapper}
+      onPointerEnter={handlePointerEnter}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={finishDrag}
       onPointerCancel={finishDrag}
       onPointerLeave={() => {
-        if (!isDragging) setHoverInfo(null);
+        if (!isDragging) {
+          setHoverInfo(null);
+          clearPreviewTimers();
+        }
       }}
       onKeyDown={(e) => {
         if (e.key === 'ArrowLeft') {
@@ -442,16 +686,51 @@ export const PlayerTimeline = React.memo<PlayerTimelineProps>(function PlayerTim
         }
       }}
     >
+      {previewVideoUrl && (
+        <video
+          ref={previewVideoRef}
+          src={previewVideoUrl}
+          muted
+          playsInline
+          preload="metadata"
+          aria-hidden="true"
+          tabIndex={-1}
+          className={styles.hiddenPreviewVideo}
+          onLoadedMetadata={handlePreviewLoadedMetadata}
+          onSeeked={handlePreviewSeeked}
+        />
+      )}
+
       {previewTarget && duration > 0 && (
         <div
           className={styles.previewBubble}
+          data-testid="timeline-preview-bubble"
           style={{
-            left: `clamp(78px, ${previewTarget.ratio * 100}%, calc(100% - 78px))`,
+            left: `clamp(92px, ${previewTarget.ratio * 100}%, calc(100% - 92px))`,
           }}
         >
-          {thumbnail && (
-            <img src={thumbnail} alt="" className={styles.previewImg} />
-          )}
+          <div className={styles.previewFrameBox}>
+            {showFallbackThumb && (
+              <img
+                src={thumbnail}
+                alt=""
+                className={styles.previewImg}
+                onError={() => setThumbFailed(true)}
+              />
+            )}
+            {!showFallbackThumb && !hasDecodedFrame && (
+              <span className={styles.previewPlaceholder} aria-hidden="true">
+                <Film size={20} />
+              </span>
+            )}
+            <canvas
+              ref={previewCanvasRef}
+              width={PREVIEW_WIDTH}
+              height={PREVIEW_HEIGHT}
+              className={styles.previewCanvas}
+              style={{ opacity: hasDecodedFrame ? 1 : 0 }}
+            />
+          </div>
           <div className={styles.previewTimeRow}>
             <span>{formatTime(previewTarget.time)}</span>
             {deltaInfo && (

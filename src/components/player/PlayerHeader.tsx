@@ -17,6 +17,8 @@ export interface PlayerHeaderProps {
   onOpenOptions: () => void;
   onOpenInfo?: () => void;
   onOpenExternalPlayer?: () => void;
+  onPointerEnter?: () => void;
+  onPointerLeave?: () => void;
 }
 
 export const PlayerHeader = React.memo<PlayerHeaderProps>(function PlayerHeader({
@@ -28,9 +30,15 @@ export const PlayerHeader = React.memo<PlayerHeaderProps>(function PlayerHeader(
   onOpenOptions,
   onOpenInfo,
   onOpenExternalPlayer,
+  onPointerEnter,
+  onPointerLeave,
 }) {
   return (
-    <header className={styles.osdHeader}>
+    <header
+      className={styles.osdHeader}
+      onPointerEnter={onPointerEnter}
+      onPointerLeave={onPointerLeave}
+    >
       <div className={styles.osdHeaderLeft}>
         <button
           type="button"

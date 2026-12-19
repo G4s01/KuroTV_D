@@ -139,12 +139,54 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
       ? Math.floor(animeDetail.malId)
       : null;
   const hudTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hideControlsTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isPointerOverControlsRef = React.useRef(false);
   const seekAccumRef = React.useRef<{ delta: number; timer: ReturnType<typeof setTimeout> | null }>({
     delta: 0,
     timer: null,
   });
 
   const isAnyModalOpen = isOptionsOpen || isEpisodesOpen || isInfoOpen;
+
+  const canAutoHideControls =
+    isPlaying &&
+    !isScrubbing &&
+    !isAnyModalOpen &&
+    !isPipMode &&
+    !isLoadingSource &&
+    !sourceError;
+  const canAutoHideRef = React.useRef(canAutoHideControls);
+  canAutoHideRef.current = canAutoHideControls;
+
+  const clearAutoHideTimer = React.useCallback(() => {
+    if (hideControlsTimerRef.current) {
+      clearTimeout(hideControlsTimerRef.current);
+      hideControlsTimerRef.current = null;
+    }
+  }, []);
+
+  const scheduleAutoHide = React.useCallback(() => {
+    clearAutoHideTimer();
+    if (!canAutoHideRef.current || isPointerOverControlsRef.current) {
+      return;
+    }
+    hideControlsTimerRef.current = setTimeout(() => {
+      hideControlsTimerRef.current = null;
+      if (canAutoHideRef.current && !isPointerOverControlsRef.current) {
+        setShowControls(false);
+      }
+    }, 3500);
+  }, [clearAutoHideTimer]);
+
+  const handleControlsPointerEnter = React.useCallback(() => {
+    isPointerOverControlsRef.current = true;
+    clearAutoHideTimer();
+  }, [clearAutoHideTimer]);
+
+  const handleControlsPointerLeave = React.useCallback(() => {
+    isPointerOverControlsRef.current = false;
+    scheduleAutoHide();
+  }, [scheduleAutoHide]);
 
   const episodesList = animeDetail?.episodes || [];
   const currentEpisodeObj = React.useMemo(
@@ -428,14 +470,15 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
     videoRef.current.playbackRate = playbackSpeed;
   }, [playbackSpeed]);
 
-  // OSD auto-hide after 3.5s (frozen during pause, scrubbing, or open dialogs)
+  // OSD auto-hide after 3.5s (frozen during pause, scrubbing, hover on controls, loading/error, or open dialogs)
   React.useEffect(() => {
-    if (!showControls || !isPlaying || isScrubbing || isAnyModalOpen || isPipMode) {
+    if (!showControls || !canAutoHideControls) {
+      clearAutoHideTimer();
       return;
     }
-    const timer = setTimeout(() => setShowControls(false), 3500);
-    return () => clearTimeout(timer);
-  }, [showControls, isPlaying, isScrubbing, isAnyModalOpen, isPipMode, currentTime]);
+    scheduleAutoHide();
+    return clearAutoHideTimer;
+  }, [showControls, canAutoHideControls, clearAutoHideTimer, scheduleAutoHide]);
 
   // Stall recovery watchdog
   React.useEffect(() => {
@@ -513,6 +556,7 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
   React.useEffect(() => {
     return () => {
       if (hudTimerRef.current) clearTimeout(hudTimerRef.current);
+      clearAutoHideTimer();
       if (seekAccumRef.current.timer) clearTimeout(seekAccumRef.current.timer);
       if (!hasNavigatedRef.current) {
         saveProgressRef.current(currentTimeRef.current, durationRef.current, false, true);
@@ -794,7 +838,15 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
     <div
       className={rootClass}
       onMouseMove={() => {
-        if (!showControls) setShowControls(true);
+        if (!showControls) {
+          setShowControls(true);
+        } else {
+          scheduleAutoHide();
+        }
+      }}
+      onMouseLeave={() => {
+        isPointerOverControlsRef.current = false;
+        scheduleAutoHide();
       }}
       onClick={() => {
         if (!isPipMode) togglePlayPause();
@@ -1065,7 +1117,12 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
       ) : (
         <div
           className={`${styles.osdLayer} ${!showControls ? styles.osdHidden : ''}`}
-          onClick={(e) => e.stopPropagation()}
+          data-testid="player-osd-layer"
+          onClick={(e) => {
+            if (e.target !== e.currentTarget) {
+              e.stopPropagation();
+            }
+          }}
         >
           <PlayerHeader
             animeTitle={animeDetail?.title || animeTitle}
@@ -1076,6 +1133,8 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
             onOpenOptions={() => setIsOptionsOpen(true)}
             onOpenInfo={() => setIsInfoOpen(true)}
             onOpenExternalPlayer={() => void handleOpenExternal('auto')}
+            onPointerEnter={handleControlsPointerEnter}
+            onPointerLeave={handleControlsPointerLeave}
           />
 
           <div className={styles.centerControls}>
@@ -1135,6 +1194,12 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
             isFullscreen={isFullscreen}
             primaryColor={theme.colors.primary}
             thumbnail={animeDetail?.thumbnail}
+            previewVideoUrl={
+              streamFormat === 'mp4' && !sourceError && !isLoadingSource
+                ? playableUrl || undefined
+                : undefined
+            }
+            isLocalSource={isOffline}
             aniSkipResults={aniSkipResults}
             onSeek={handleSeek}
             onVolumeChange={(v) => {
@@ -1160,6 +1225,8 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
               isScrubbingRef.current = scrubbing;
               setIsScrubbing(scrubbing);
             }}
+            onPointerEnter={handleControlsPointerEnter}
+            onPointerLeave={handleControlsPointerLeave}
           />
         </div>
       )}

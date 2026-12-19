@@ -19,6 +19,8 @@ export interface PlayerFooterProps {
   isFullscreen: boolean;
   primaryColor: string;
   thumbnail?: string;
+  previewVideoUrl?: string;
+  isLocalSource?: boolean;
   aniSkipResults?: AniSkipResult[];
   onSeek: (targetTime: number) => void;
   onVolumeChange: (volumePercent: number) => void;
@@ -28,6 +30,8 @@ export interface PlayerFooterProps {
   onToggleFullscreen: () => void;
   onOpenEpisodes?: () => void;
   onScrubbingChange?: (isScrubbing: boolean) => void;
+  onPointerEnter?: () => void;
+  onPointerLeave?: () => void;
 }
 
 export const PlayerFooter = React.memo<PlayerFooterProps>(function PlayerFooter({
@@ -39,6 +43,8 @@ export const PlayerFooter = React.memo<PlayerFooterProps>(function PlayerFooter(
   isFullscreen,
   primaryColor,
   thumbnail,
+  previewVideoUrl,
+  isLocalSource,
   aniSkipResults,
   onSeek,
   onVolumeChange,
@@ -48,17 +54,25 @@ export const PlayerFooter = React.memo<PlayerFooterProps>(function PlayerFooter(
   onToggleFullscreen,
   onOpenEpisodes,
   onScrubbingChange,
+  onPointerEnter,
+  onPointerLeave,
 }) {
   const effectiveVolume = isMuted ? 0 : volumePercent;
 
   return (
-    <footer className={styles.osdFooter}>
+    <footer
+      className={styles.osdFooter}
+      onPointerEnter={onPointerEnter}
+      onPointerLeave={onPointerLeave}
+    >
       <PlayerTimeline
         duration={duration}
         currentTime={currentTime}
         primaryColor={primaryColor}
         onSeek={onSeek}
         thumbnail={thumbnail}
+        previewVideoUrl={previewVideoUrl}
+        isLocalSource={isLocalSource}
         onScrubbingChange={onScrubbingChange}
         aniSkipResults={aniSkipResults}
       />
