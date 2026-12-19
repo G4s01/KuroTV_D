@@ -237,7 +237,7 @@ jobs:
             -name '*.rpm' -o \
             -name '*.rpm.sig' \
           \) -exec cp -v {} "${OUT_DIR}/" \;
-          APPIMAGE_FILE=$(find "${OUT_DIR}" -maxdepth 1 -type f -name 'KuroTV_D*.AppImage' | head -n 1 || true)
+          APPIMAGE_FILE=$(find "${OUT_DIR}" -maxdepth 1 -type f -name '*.AppImage' | head -n 1 || true)
           if [ -n "${APPIMAGE_FILE}" ]; then
             chmod +x "${APPIMAGE_FILE}"
             APPIMAGE_ABS="$(realpath "${APPIMAGE_FILE}")"

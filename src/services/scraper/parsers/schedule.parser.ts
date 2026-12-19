@@ -8,6 +8,26 @@ import type {
 } from '@/types';
 import { extractSlugFromUrl, resolveUrl, sanitizeText } from '../utils';
 
+function parseTimeToMinutes(time: string): number | null {
+  const match = time.trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (!match) return null;
+  const hours = Number(match[1]);
+  const mins = Number(match[2]);
+  if (hours < 0 || hours > 23 || mins < 0 || mins > 59) return null;
+  return hours * 60 + mins;
+}
+
+function sortDayItems(items: ScheduleItem[]): ScheduleItem[] {
+  return [...items].sort((a, b) => {
+    const minA = parseTimeToMinutes(a.time || '');
+    const minB = parseTimeToMinutes(b.time || '');
+    if (minA !== null && minB !== null && minA !== minB) return minA - minB;
+    if (minA !== null && minB === null) return -1;
+    if (minA === null && minB !== null) return 1;
+    return (a.title || '').localeCompare(b.title || '', 'it', { sensitivity: 'base' });
+  });
+}
+
 export function parseSchedulePage(html: string, baseUrl: string): SchedulePageData {
   const $ = cheerio.load(html);
 
@@ -52,13 +72,14 @@ export function parseSchedulePage(html: string, baseUrl: string): SchedulePageDa
   }
 
   const days: ScheduleDay[] = [];
-  $('section.sch-day').each((_, el) => {
+  $('section.sch-day').each((dayIdx, el) => {
     const $day = $(el);
-    const dayId = $day.attr('data-day') || '';
+    const rawDayId = sanitizeText($day.attr('data-day'));
     const dayName =
       sanitizeText($day.attr('data-name')) ||
       sanitizeText($day.find('.sch-hx').clone().children().remove().end().text()) ||
-      dayId.toUpperCase();
+      rawDayId.toUpperCase();
+    const dayId = rawDayId || dayName.toLowerCase() || `day-${dayIdx}`;
     const dayLabel =
       sanitizeText($day.attr('data-label')) ||
       sanitizeText($day.find('.sch-hx span').text());
@@ -112,13 +133,15 @@ export function parseSchedulePage(html: string, baseUrl: string): SchedulePageDa
       });
     });
 
+    const sortedItems = sortDayItems(items);
+
     days.push({
       dayId,
       dayName,
       dayLabel,
-      count: items.length,
+      count: sortedItems.length,
       isToday,
-      items,
+      items: sortedItems,
     });
   });
 
