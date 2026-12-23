@@ -1,8 +1,4 @@
 import React from 'react';
-import anilistIcon from '@/assets/icons/anilist.svg';
-import myanimelistIcon from '@/assets/icons/myanimelist.svg';
-import youtubeIcon from '@/assets/icons/youtube.svg';
-import { openExternalUrl } from '@/services/tauri/platform';
 import type { AnimeDetail } from '@/types';
 import styles from './anime.module.css';
 
@@ -11,17 +7,12 @@ export interface AnimeInfoTableProps {
 }
 
 export const AnimeInfoTable: React.FC<AnimeInfoTableProps> = ({ anime }) => {
-  const trailerHref = anime.trailerUrl || anime.trailer;
-  const malHref =
-    anime.myanimelistLink ||
-    (anime.malId ? `https://myanimelist.net/anime/${anime.malId}` : undefined);
-  const anilistHref =
-    anime.anilistLink ||
-    (anime.anilistId
-      ? `https://anilist.co/anime/${anime.anilistId}`
-      : undefined);
+  const genresValue =
+    anime.genres && anime.genres.length > 0
+      ? anime.genres.map((genre) => genre.toUpperCase()).join(', ')
+      : 'N/D';
 
-  const infoEntries: Array<{ label: string; value: string }> = [
+  const infoEntries: Array<{ label: string; value: string; wrap?: boolean }> = [
     {
       label: 'AUDIO',
       value: (anime.audio || anime.subOrDub || 'SUB ITA').toUpperCase(),
@@ -58,75 +49,29 @@ export const AnimeInfoTable: React.FC<AnimeInfoTableProps> = ({ anime }) => {
           : String(anime.rating || 'N/D').toUpperCase(),
     },
     {
-      label: 'TIPO',
-      value: String(anime.type || anime.category || 'ANIME').toUpperCase(),
+      label: 'GENERI',
+      value: genresValue,
+      wrap: true,
     },
   ];
 
-  const hasLinks = Boolean(trailerHref || malHref || anilistHref);
-
   return (
-    <div className={styles.infoCard}>
+    <div className={styles.infoCard} data-testid="anime-info-table">
       <div className={styles.infoGrid}>
         {infoEntries.map((entry) => (
           <div key={entry.label} className={styles.infoCell}>
             <span className={styles.infoLabel}>{entry.label}</span>
-            <span className={styles.infoValue} title={entry.value}>
+            <span
+              className={`${styles.infoValue} ${
+                entry.wrap ? styles.infoValueWrap : ''
+              }`}
+              title={entry.value}
+            >
               {entry.value}
             </span>
           </div>
         ))}
       </div>
-
-      {hasLinks && (
-        <div className={styles.linksRow}>
-          {trailerHref && (
-            <button
-              type="button"
-              className={styles.externalLinkBtn}
-              onClick={() => void openExternalUrl(trailerHref)}
-            >
-              <img
-                src={youtubeIcon}
-                alt=""
-                className={styles.externalLinkIcon}
-                aria-hidden="true"
-              />
-              <span>TRAILER</span>
-            </button>
-          )}
-          {malHref && (
-            <button
-              type="button"
-              className={styles.externalLinkBtn}
-              onClick={() => void openExternalUrl(malHref)}
-            >
-              <img
-                src={myanimelistIcon}
-                alt=""
-                className={styles.externalLinkIcon}
-                aria-hidden="true"
-              />
-              <span>MAL</span>
-            </button>
-          )}
-          {anilistHref && (
-            <button
-              type="button"
-              className={styles.externalLinkBtn}
-              onClick={() => void openExternalUrl(anilistHref)}
-            >
-              <img
-                src={anilistIcon}
-                alt=""
-                className={styles.externalLinkIcon}
-                aria-hidden="true"
-              />
-              <span>ANILIST</span>
-            </button>
-          )}
-        </div>
-      )}
     </div>
   );
 };

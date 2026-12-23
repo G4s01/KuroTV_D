@@ -391,6 +391,111 @@ fn spawn_detached_relaunch(target_exe: &std::path::Path, current_pid: u32) -> st
     }
 }
 
+fn validate_external_url(raw_url: &str) -> Result<url::Url, String> {
+    let trimmed = raw_url.trim();
+    if trimmed.is_empty()
+        || trimmed.contains('\0')
+        || trimmed.contains('\r')
+        || trimmed.contains('\n')
+    {
+        return Err("URL esterno non valido".to_string());
+    }
+    let normalized = if trimmed.starts_with("//") {
+        format!("https:{trimmed}")
+    } else {
+        trimmed.to_string()
+    };
+    let parsed = url::Url::parse(&normalized).map_err(|e| format!("URL esterno non valido: {e}"))?;
+    match parsed.scheme() {
+        "http" | "https" => Ok(parsed),
+        _ => Err("Schema URL non consentito".to_string()),
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn spawn_linux_external_url(url: &str) -> Result<(), String> {
+    use std::os::unix::process::CommandExt;
+    use std::process::{Command, Stdio};
+
+    let raw_env: Vec<(std::ffi::OsString, std::ffi::OsString)> = std::env::vars_os().collect();
+    let old_appdir = raw_env
+        .iter()
+        .find(|(k, _)| k == "APPDIR")
+        .map(|(_, v)| v.to_string_lossy().into_owned())
+        .filter(|s| !s.is_empty());
+    let owd = raw_env
+        .iter()
+        .find(|(k, _)| k == "OWD")
+        .map(|(_, v)| v.as_os_str());
+    let home = raw_env
+        .iter()
+        .find(|(k, _)| k == "HOME")
+        .map(|(_, v)| v.as_os_str());
+    let work_dir = resolve_relaunch_working_dir(owd, home, old_appdir.as_deref());
+    let clean_env = build_sanitized_unix_env(&raw_env);
+
+    // Strip AppImage FUSE environment so host launchers (xdg-open / gio / browser)
+    // do not load bundled GTK/GLib/OpenSSL libraries from /tmp/.mount_*.
+    let candidates: &[(&str, &[&str])] = &[
+        ("xdg-open", &[]),
+        ("gio", &["open"]),
+        ("kde-open6", &[]),
+        ("kde-open5", &[]),
+        ("kde-open", &[]),
+        ("gnome-open", &[]),
+    ];
+
+    let mut last_err = String::new();
+    for (program, args) in candidates {
+        let mut cmd = Command::new(program);
+        cmd.args(*args)
+            .arg(url)
+            .current_dir(&work_dir)
+            .env_clear()
+            .envs(clean_env.iter().cloned())
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .process_group(0);
+
+        match cmd.spawn() {
+            Ok(mut child) => {
+                // Reap launcher exit status in a detached thread to avoid zombie processes.
+                let _ = std::thread::Builder::new()
+                    .name("kuro-url-reaper".to_string())
+                    .spawn(move || {
+                        let _ = child.wait();
+                    });
+                return Ok(());
+            }
+            Err(err) => {
+                last_err = format!("{program}: {err}");
+            }
+        }
+    }
+
+    Err(format!(
+        "Impossibile aprire il browser predefinito ({last_err})"
+    ))
+}
+
+#[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    let parsed = validate_external_url(&url)?;
+    #[cfg(target_os = "linux")]
+    {
+        spawn_linux_external_url(parsed.as_str()).or_else(|_| {
+            tauri_plugin_opener::open_url(parsed.as_str(), None::<&str>)
+                .map_err(|e| format!("Errore apertura URL nel browser: {e}"))
+        })
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        tauri_plugin_opener::open_url(parsed.as_str(), None::<&str>)
+            .map_err(|e| format!("Errore apertura URL nel browser: {e}"))
+    }
+}
+
 #[tauri::command]
 fn relaunch_app(app: tauri::AppHandle) {
     let current_exe = match std::env::current_exe() {
@@ -511,6 +616,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_runtime_platform,
             confirm_app_close,
+            open_external_url,
             relaunch_app,
             device::get_device_metadata,
             storage::storage_get_all,
@@ -558,6 +664,27 @@ mod tests {
         assert_eq!(info.app_version, "0.1.0");
         assert!(!info.os.is_empty());
         assert!(!info.arch.is_empty());
+    }
+
+    #[test]
+    fn validate_external_url_allows_http_https_and_rejects_unsafe_schemes() {
+        assert_eq!(
+            validate_external_url("https://myanimelist.net/anime/52299")
+                .expect("valid https")
+                .as_str(),
+            "https://myanimelist.net/anime/52299"
+        );
+        assert_eq!(
+            validate_external_url("//www.youtube.com/watch?v=abc")
+                .expect("protocol relative normalized")
+                .as_str(),
+            "https://www.youtube.com/watch?v=abc"
+        );
+        assert!(validate_external_url("http://example.com").is_ok());
+        assert!(validate_external_url("javascript:alert(1)").is_err());
+        assert!(validate_external_url("file:///etc/passwd").is_err());
+        assert!(validate_external_url("https://example.com/\0bad").is_err());
+        assert!(validate_external_url("   ").is_err());
     }
 
     #[test]

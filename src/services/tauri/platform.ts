@@ -53,27 +53,40 @@ export async function openExternalUrl(rawUrl: string): Promise<boolean> {
   const trimmed = rawUrl.trim();
   if (!trimmed) return false;
 
+  const normalized = trimmed.startsWith('//') ? `https:${trimmed}` : trimmed;
+
+  let safeUrl: string;
   try {
-    const parsed = new URL(trimmed);
+    const parsed = new URL(normalized);
     if (!['https:', 'http:'].includes(parsed.protocol.toLowerCase())) {
       return false;
     }
+    safeUrl = parsed.toString();
   } catch {
     return false;
   }
 
   if (isTauriRuntime()) {
     try {
-      const { openUrl } = await import('@tauri-apps/plugin-opener');
-      await openUrl(trimmed);
+      const { invoke } = await import('@tauri-apps/api/core');
+      await invoke('open_external_url', { url: safeUrl });
       return true;
-    } catch {
-      // Fallback to browser open if opener fails
+    } catch (err) {
+      console.warn('[platform] open_external_url failed, falling back to plugin-opener:', err);
+    }
+
+    try {
+      const { openUrl } = await import('@tauri-apps/plugin-opener');
+      await openUrl(safeUrl);
+      return true;
+    } catch (err) {
+      console.warn('[platform] plugin-opener openUrl failed:', err);
+      return false;
     }
   }
 
   if (typeof window !== 'undefined' && typeof window.open === 'function') {
-    window.open(trimmed, '_blank', 'noopener,noreferrer');
+    window.open(safeUrl, '_blank', 'noopener,noreferrer');
     return true;
   }
 

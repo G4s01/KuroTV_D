@@ -1,5 +1,7 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import React from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
@@ -984,5 +986,474 @@ describe('Phase 10 (/boost): Core Parity, Security Hardening & Edge Cases', () =
     expect(workerSrc).toContain('ALLOWED_DESKTOP_PATH');
     expect(workerSrc).toContain('secure-backups');
     expect(workerSrc).toContain('verifySecretToken');
+
+    // 7. Release scripts strictly confine R2 uploads to desktop/ and never silently deploy the Worker
+    const uploadR2Src = fs.readFileSync(
+      path.join(REPO_ROOT, 'scripts/upload-r2.mjs'),
+      'utf8'
+    );
+    expect(uploadR2Src).toContain("!key.startsWith('desktop/')");
+    expect(buildScript).not.toContain('wrangler deploy');
+    expect(buildScript).toContain('KURO-TV_SECRET_TOKEN');
+    expect(buildScript).toContain('KURO_TV_SECRET_TOKEN');
+    expect(buildScript).toContain('OTA_SECRET_TOKEN');
+    expect(buildScript).toContain('VITE_OTA_TOKEN');
+    expect(buildScript).toContain('VITE_KURO_TV_SECRET_TOKEN');
+    expect(buildScript).toContain('[[ "${key}" != desktop/* ]]');
+    expect(releaseYml).toContain('secrets.KURO_TV_SECRET_TOKEN || secrets.OTA_SECRET_TOKEN');
+  });
+
+  it('enforces clean-r2-old-versions.mjs protection for tv/*, mobile/*, canonical desktop/*, and all secure-backups/', () => {
+    const cleanScriptUrl = pathToFileURL(
+      path.join(REPO_ROOT, 'scripts/clean-r2-old-versions.mjs')
+    ).href;
+    const output = execFileSync(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `import { PROTECTED_KEYS, isDeletableOldDesktopVersion } from ${JSON.stringify(cleanScriptUrl)};
+         const requiredProtected = [
+           'manifest.json',
+           'latest.apk',
+           'tv/manifest.json',
+           'tv/latest.apk',
+           'tv/latest-arm64-v8a.apk',
+           'tv/latest-armeabi-v7a.apk',
+           'tv/latest-x86_64.apk',
+           'mobile/manifest.json',
+           'mobile/latest.apk',
+           'desktop/latest.json',
+           'desktop/manifest.json',
+           'desktop/latest-linux-x86_64.AppImage',
+           'desktop/latest-linux-x86_64.deb',
+           'desktop/latest-linux-x86_64.rpm',
+           'desktop/latest-windows-x86_64.exe',
+         ];
+         const safeKeys = [
+           ...requiredProtected,
+           'tv/kurotv-v1.0.0-arm64-v8a.apk',
+           'tv/old-release.apk',
+           'mobile/kurotv-mobile-v1.0.0.apk',
+           'mobile/old.apk',
+           'kurotv-v1.0.0.apk',
+           'desktop/latest-linux-x86_64.AppImage.tar.gz',
+           'desktop/latest-windows-x86_64.exe.sig',
+           'secure-backups/kurotv.jks.enc',
+           'tv/secure-backups/signing.jks.enc',
+           'mobile/secure-backups/env.enc',
+           'desktop/secure-backups/kurotv-desktop.key.enc',
+           'desktop/secure-backups/KuroTV_D-0.1.0-windows-x86_64-setup.exe',
+           'desktop/unrelated-file.txt',
+           '../desktop/KuroTV_D-0.1.0-windows-x86_64-setup.exe',
+           '',
+         ];
+         const staleKeys = [
+           'desktop/kurotv-d-v0.1.0-linux-x86_64.AppImage',
+           'desktop/kurotv_desktop_v0.1.1-linux-amd64.deb',
+           'desktop/KuroTV_D-0.1.2-windows-x86_64-setup.exe',
+           'desktop/KuroTV_D-0.1.2-linux-x86_64.rpm',
+           'desktop/KuroTV_D-0.1.2-windows-x86_64-setup.exe.sig',
+         ];
+         console.log(JSON.stringify({
+           missingProtected: requiredProtected.filter((k) => !PROTECTED_KEYS.has(k)),
+           wronglyDeletable: safeKeys.filter((k) => isDeletableOldDesktopVersion(k)),
+           notDeletable: staleKeys.filter((k) => !isDeletableOldDesktopVersion(k)),
+         }));`,
+      ],
+      { encoding: 'utf8' }
+    );
+    const result = JSON.parse(output.trim()) as {
+      missingProtected: string[];
+      wronglyDeletable: string[];
+      notDeletable: string[];
+    };
+    expect(result.missingProtected).toEqual([]);
+    expect(result.wronglyDeletable).toEqual([]);
+    expect(result.notDeletable).toEqual([]);
+  });
+
+  it('verifies Worker kuro-tv routes, KURO-TV_SECRET_TOKEN auth, cache headers, 200 vs 206 Range handling & 403 security gates', async () => {
+    const workerModulePath = '../workers/kuro-tv/src/index.ts';
+    const workerMod = await import(/* @vite-ignore */ workerModulePath);
+    const worker = workerMod.default as {
+      fetch: (
+        request: Request,
+        env: Record<string, unknown>,
+        ctx: Record<string, unknown>
+      ) => Promise<Response>;
+    };
+
+    interface MockEntry {
+      body: string;
+      etag: string;
+    }
+
+    function createMockBucket(
+      files: Record<string, MockEntry>,
+      options?: { forcePopulateRangeWithoutHeader?: boolean }
+    ) {
+      const makeObject = (entry: MockEntry, rangeHeader: string | null) => {
+        const bytes = new TextEncoder().encode(entry.body);
+        let parsedRange: { offset: number; length: number } | undefined;
+        let slice = bytes;
+
+        if (rangeHeader) {
+          const m = rangeHeader.match(/^bytes=(\d+)-(\d*)$/);
+          if (m) {
+            const start = Number(m[1]);
+            const end = m[2] ? Math.min(Number(m[2]), bytes.length - 1) : bytes.length - 1;
+            const len = Math.max(0, end - start + 1);
+            parsedRange = { offset: start, length: len };
+            slice = bytes.slice(start, end + 1);
+          }
+        } else if (options?.forcePopulateRangeWithoutHeader) {
+          // Simulates R2/Miniflare returning object.range even when no Range header was sent
+          parsedRange = { offset: 0, length: bytes.length };
+        }
+
+        return {
+          key: '',
+          size: bytes.length,
+          httpEtag: entry.etag,
+          range: parsedRange,
+          body: new Uint8Array(slice),
+          text: async () => entry.body,
+          writeHttpMetadata: () => {},
+        };
+      };
+
+      return {
+        async get(key: string, opts?: { range?: Headers }) {
+          const entry = files[key];
+          if (!entry) return null;
+          const rangeHeader = opts?.range?.get('range') ?? null;
+          return makeObject(entry, rangeHeader);
+        },
+        async head(key: string) {
+          const entry = files[key];
+          if (!entry) return null;
+          const bytes = new TextEncoder().encode(entry.body);
+          return {
+            key,
+            size: bytes.length,
+            httpEtag: entry.etag,
+            writeHttpMetadata: () => {},
+          };
+        },
+      };
+    }
+
+    const r2Files: Record<string, MockEntry> = {
+      'tv/manifest.json': {
+        body: JSON.stringify({
+          version: '2.0.0',
+          versionCode: 20,
+          apkUrl: 'https://legacy.example/tv/latest-arm64-v8a.apk',
+          apks: {
+            'arm64-v8a': { url: 'https://legacy.example/tv/latest-arm64-v8a.apk' },
+          },
+        }),
+        etag: '"tv-m"',
+      },
+      'manifest.json': {
+        body: JSON.stringify({
+          version: '1.9.0',
+          versionCode: 19,
+          apkUrl: 'https://legacy.example/latest.apk',
+        }),
+        etag: '"root-m"',
+      },
+      'tv/latest-arm64-v8a.apk': { body: '0123456789ABCDEF', etag: '"tv-apk"' },
+      'latest.apk': { body: 'ROOT_LEGACY_APK', etag: '"root-apk"' },
+      'mobile/manifest.json': {
+        body: JSON.stringify({
+          version: '1.5.0',
+          versionCode: 15,
+          apkUrl: 'https://legacy.example/mobile/latest.apk',
+        }),
+        etag: '"mob-m"',
+      },
+      'mobile/latest.apk': { body: 'MOBILE_APK_DATA!', etag: '"mob-apk"' },
+      'desktop/latest.json': {
+        body: JSON.stringify({
+          version: '0.1.9',
+          notes: 'Release notes',
+          platforms: {
+            'linux-x86_64': {
+              url: 'https://legacy.example/desktop/latest-linux-x86_64.AppImage',
+              signature: 'SIG_LINUX',
+            },
+          },
+        }),
+        etag: '"desk-l"',
+      },
+      'desktop/manifest.json': {
+        body: JSON.stringify({
+          version: '0.1.9',
+          platforms: {
+            'linux-x86_64': {
+              url: 'https://legacy.example/desktop/latest-linux-x86_64.AppImage',
+              installers: {
+                deb: 'https://legacy.example/desktop/latest-linux-x86_64.deb',
+              },
+            },
+          },
+        }),
+        etag: '"desk-m"',
+      },
+      'desktop/latest-linux-x86_64.AppImage': { body: 'DESKTOP_APPIMAGE', etag: '"desk-bin"' },
+      'desktop/latest-windows-x86_64.exe.sig': { body: 'dW50cnVzdGVk', etag: '"desk-sig"' },
+    };
+
+    const primaryBucket = createMockBucket(r2Files, { forcePopulateRangeWithoutHeader: true });
+    const legacyOnlyBucket = createMockBucket({
+      'manifest.json': r2Files['manifest.json']!,
+      'latest.apk': r2Files['latest.apk']!,
+    });
+
+    const env = {
+      RELEASES_BUCKET: primaryBucket,
+      R2_BUCKET: legacyOnlyBucket,
+      'KURO-TV_SECRET_TOKEN': 'top-secret-hyphen',
+      KURO_TV_SECRET_TOKEN: 'lower-priority-underscore',
+      OTA_SECRET_TOKEN: 'lowest-priority-ota',
+    };
+
+    const ctx = {};
+    const origin = 'https://kuro-tv.g4s01.workers.dev';
+
+    // 1. Public health endpoints
+    const healthRes = await worker.fetch(new Request(`${origin}/health`), env, ctx);
+    expect(healthRes.status).toBe(200);
+    const healthJson = (await healthRes.json()) as {
+      status: string;
+      platforms: string[];
+      bucketBound: boolean;
+      authConfigured: boolean;
+    };
+    expect(healthJson.status).toBe('ok');
+    expect(healthJson.platforms).toEqual(['tv', 'mobile', 'desktop']);
+    expect(healthJson.bucketBound).toBe(true);
+    expect(healthJson.authConfigured).toBe(true);
+
+    // 2. KURO-TV_SECRET_TOKEN takes precedence over KURO_TV_SECRET_TOKEN & OTA_SECRET_TOKEN
+    expect(
+      (await worker.fetch(new Request(`${origin}/desktop/latest.json`), env, ctx)).status
+    ).toBe(401);
+    expect(
+      (
+        await worker.fetch(
+          new Request(`${origin}/desktop/latest.json`, {
+            headers: { 'X-OTA-Token': 'lower-priority-underscore' },
+          }),
+          env,
+          ctx
+        )
+      ).status
+    ).toBe(401);
+    expect(
+      (
+        await worker.fetch(
+          new Request(`${origin}/desktop/latest.json`, {
+            headers: { Authorization: 'Bearer lowest-priority-ota' },
+          }),
+          env,
+          ctx
+        )
+      ).status
+    ).toBe(401);
+
+    // Whitespace-only KURO-TV_SECRET_TOKEN falls through cleanly to KURO_TV_SECRET_TOKEN
+    const fallbackEnv = {
+      R2_BUCKET: primaryBucket,
+      'KURO-TV_SECRET_TOKEN': '   ',
+      KURO_TV_SECRET_TOKEN: 'fallback-underscore',
+      OTA_SECRET_TOKEN: 'lowest-priority-ota',
+    };
+    expect(
+      (
+        await worker.fetch(
+          new Request(`${origin}/desktop/latest.json`, {
+            headers: { 'X-OTA-Token': 'fallback-underscore' },
+          }),
+          fallbackEnv,
+          ctx
+        )
+      ).status
+    ).toBe(200);
+
+    // 3. Manifest routes across TV, legacy root, Mobile, Desktop + Cache-Control: private, max-age=60 on ?token=
+    const tvManifestRes = await worker.fetch(
+      new Request(`${origin}/tv/manifest.json?token=top-secret-hyphen`),
+      env,
+      ctx
+    );
+    expect(tvManifestRes.status).toBe(200);
+    expect(tvManifestRes.headers.get('Cache-Control')).toBe('private, max-age=60');
+    const tvManifest = (await tvManifestRes.json()) as {
+      version: string;
+      apkUrl: string;
+      apks: { 'arm64-v8a': { url: string } };
+    };
+    expect(tvManifest.version).toBe('2.0.0');
+    expect(tvManifest.apkUrl).toBe(`${origin}/tv/latest-arm64-v8a.apk?token=top-secret-hyphen`);
+    expect(tvManifest.apks['arm64-v8a'].url).toBe(
+      `${origin}/tv/latest-arm64-v8a.apk?token=top-secret-hyphen`
+    );
+
+    // Legacy root /manifest.json prefers tv/manifest.json over root manifest.json
+    const rootManifestRes = await worker.fetch(
+      new Request(`${origin}/manifest.json`, {
+        headers: { Authorization: 'Bearer top-secret-hyphen' },
+      }),
+      env,
+      ctx
+    );
+    expect(rootManifestRes.status).toBe(200);
+    expect(((await rootManifestRes.json()) as { version: string }).version).toBe('2.0.0');
+    expect(rootManifestRes.headers.get('Cache-Control')).toBe('private, max-age=60');
+
+    // Legacy root fallback when tv/ object is absent (using R2_BUCKET binding fallback)
+    const rootFallbackRes = await worker.fetch(
+      new Request(`${origin}/latest.apk`, {
+        headers: { 'X-OTA-Token': 'top-secret-hyphen' },
+      }),
+      { ...env, RELEASES_BUCKET: undefined, R2_BUCKET: legacyOnlyBucket },
+      ctx
+    );
+    expect(rootFallbackRes.status).toBe(200);
+    expect(await rootFallbackRes.text()).toBe('ROOT_LEGACY_APK');
+
+    // Legacy /download/*.apk alias resolves tv/<file>.apk first
+    const downloadAliasRes = await worker.fetch(
+      new Request(`${origin}/download/latest-arm64-v8a.apk?token=top-secret-hyphen`),
+      env,
+      ctx
+    );
+    expect(downloadAliasRes.status).toBe(200);
+    expect(await downloadAliasRes.text()).toBe('0123456789ABCDEF');
+
+    // Mobile manifest & APK
+    const mobManifestRes = await worker.fetch(
+      new Request(`${origin}/mobile/manifest.json?token=top-secret-hyphen`),
+      env,
+      ctx
+    );
+    expect(mobManifestRes.status).toBe(200);
+    expect(mobManifestRes.headers.get('Cache-Control')).toBe('private, max-age=60');
+    expect(((await mobManifestRes.json()) as { apkUrl: string }).apkUrl).toBe(
+      `${origin}/mobile/latest.apk?token=top-secret-hyphen`
+    );
+
+    // Desktop latest.json, manifest.json & .sig
+    const deskLatestRes = await worker.fetch(
+      new Request(`${origin}/desktop/latest.json?token=top-secret-hyphen`),
+      env,
+      ctx
+    );
+    expect(deskLatestRes.status).toBe(200);
+    expect(deskLatestRes.headers.get('Cache-Control')).toBe('private, max-age=60');
+    const deskLatest = (await deskLatestRes.json()) as {
+      platforms: { 'linux-x86_64': { url: string } };
+    };
+    expect(deskLatest.platforms['linux-x86_64'].url).toBe(
+      `${origin}/desktop/latest-linux-x86_64.AppImage?token=top-secret-hyphen`
+    );
+
+    const deskManifestRes = await worker.fetch(
+      new Request(`${origin}/desktop/manifest.json?token=top-secret-hyphen`),
+      env,
+      ctx
+    );
+    expect(deskManifestRes.status).toBe(200);
+    const deskManifest = (await deskManifestRes.json()) as {
+      platforms: { 'linux-x86_64': { installers: { deb: string } } };
+    };
+    expect(deskManifest.platforms['linux-x86_64'].installers.deb).toBe(
+      `${origin}/desktop/latest-linux-x86_64.deb?token=top-secret-hyphen`
+    );
+
+    const deskSigRes = await worker.fetch(
+      new Request(`${origin}/desktop/latest-windows-x86_64.exe.sig`, {
+        headers: { 'X-OTA-Token': 'top-secret-hyphen' },
+      }),
+      env,
+      ctx
+    );
+    expect(deskSigRes.status).toBe(200);
+    expect(deskSigRes.headers.get('Content-Type')).toBe('text/plain; charset=utf-8');
+    expect(await deskSigRes.text()).toBe('dW50cnVzdGVk');
+
+    // 4. Prevent spurious 206 when NO Range header is sent; emit 206 ONLY with Range header
+    const noRangeRes = await worker.fetch(
+      new Request(`${origin}/tv/latest-arm64-v8a.apk`, {
+        headers: { 'X-OTA-Token': 'top-secret-hyphen' },
+      }),
+      env,
+      ctx
+    );
+    expect(noRangeRes.status).toBe(200);
+    expect(noRangeRes.headers.get('Content-Range')).toBeNull();
+    expect(noRangeRes.headers.get('Accept-Ranges')).toBe('bytes');
+    expect(await noRangeRes.text()).toBe('0123456789ABCDEF');
+
+    const withRangeRes = await worker.fetch(
+      new Request(`${origin}/tv/latest-arm64-v8a.apk`, {
+        headers: {
+          'X-OTA-Token': 'top-secret-hyphen',
+          Range: 'bytes=0-3',
+        },
+      }),
+      env,
+      ctx
+    );
+    expect(withRangeRes.status).toBe(206);
+    expect(withRangeRes.headers.get('Content-Range')).toBe('bytes 0-3/16');
+    expect(withRangeRes.headers.get('Content-Length')).toBe('4');
+    expect(await withRangeRes.text()).toBe('0123');
+
+    // 5. Explicit 403 blocks on all secure-backups/, traversal, dotfiles, secret extensions & cross-platform leaks
+    // Note: raw `/desktop/../` and `/desktop/%2e%2e/` are collapsed by WHATWG `new URL(...)` before routing;
+    // encoded-slash, backslash, double-encoded, and null-byte traversal reach `resolveRoute` and must return 403.
+    for (const blockedPath of [
+      '/secure-backups/key.enc',
+      '/tv/secure-backups/app.jks',
+      '/mobile/secure-backups/secrets.tar.gz.enc',
+      '/desktop/secure-backups/kurotv-desktop.key.enc',
+      '/desktop/%73ecure-backups/kurotv-desktop.key.enc',
+      '/desktop/%2e%2e%2ftv/manifest.json',
+      '/desktop/%2e%2e%2fmobile/latest.apk',
+      '/desktop/%252e%252e/tv/manifest.json',
+      '/desktop/..%2ftv/manifest.json',
+      '/desktop/..%5ctv/manifest.json',
+      '/tv/..%5clatest.apk',
+      '/desktop/latest.json%00.txt',
+      '/desktop/.env',
+      '/desktop/kurotv-desktop.key',
+      '/tv/signing.jks',
+      '/mobile/cert.pem',
+      '/desktop/archive.enc',
+      '/desktop/latest.apk',
+      '/tv/latest-linux-x86_64.AppImage',
+      '/mobile/latest-windows-x86_64.exe',
+    ]) {
+      const blockedRes = await worker.fetch(
+        new Request(`${origin}${blockedPath}`, {
+          headers: { 'X-OTA-Token': 'top-secret-hyphen' },
+        }),
+        env,
+        ctx
+      );
+      expect(blockedRes.status, `${blockedPath} must return 403`).toBe(403);
+    }
+
+    // 6. Unauthenticated secret-backup probe still returns 401 (no route enumeration)
+    const unauthBackupRes = await worker.fetch(
+      new Request(`${origin}/desktop/secure-backups/kurotv-desktop.key.enc`),
+      env,
+      ctx
+    );
+    expect(unauthBackupRes.status).toBe(401);
   });
 });

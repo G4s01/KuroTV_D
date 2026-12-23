@@ -69,6 +69,15 @@ function makeDetail(episodeCount = 12): AnimeDetail {
         link: '/play/solo-leveling-s2',
       },
     ],
+    similar: [
+      {
+        id: 'tower-of-god',
+        title: 'Tower of God',
+        thumbnail: 'https://cdn.example.com/tog.jpg',
+        genres: ['Fantasy'],
+        link: '/play/tower-of-god',
+      },
+    ],
   };
 }
 
@@ -259,6 +268,72 @@ describe('Phase 5: Anime Detail Master-Detail, Episodes & Deep Links', () => {
         document.querySelector('[data-layout="single-column"]')
       ).toBeInTheDocument();
     });
+  });
+
+  it('removes related/similar sections, moves genres into the info table in place of tipo, moves external links below play row, and splits master-detail panes', async () => {
+    vi.spyOn(AnimeWorldScraper, 'getAnimeDetail').mockResolvedValue(
+      makeDetail(12)
+    );
+    const windowOpenSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
+
+    renderWithProviders(
+      <AnimeDetailView
+        animeId="solo-leveling"
+        onBack={vi.fn()}
+        onPlayEpisode={vi.fn()}
+        onSelectAnime={vi.fn()}
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('anime-detail-screen')).toBeInTheDocument();
+    });
+
+    // Related and similar sections removed
+    expect(screen.queryByText('CORRELATI')).not.toBeInTheDocument();
+    expect(screen.queryByText('ANIME SIMILI')).not.toBeInTheDocument();
+    expect(screen.queryByText('Solo Leveling S2')).not.toBeInTheDocument();
+    expect(screen.queryByText('Tower of God')).not.toBeInTheDocument();
+
+    // Genres live inside the info table replacing TIPO
+    const infoTable = screen.getByTestId('anime-info-table');
+    expect(infoTable).toHaveTextContent('GENERI');
+    expect(infoTable).toHaveTextContent('AZIONE, FANTASY');
+    expect(infoTable).not.toHaveTextContent('TIPO');
+    expect(screen.queryByRole('heading', { name: 'GENERI' })).not.toBeInTheDocument();
+
+    // Split panes exist in master-detail mode
+    const masterPane = screen.getByTestId('anime-master-pane');
+    const detailPane = screen.getByTestId('anime-detail-pane');
+    expect(masterPane).toContainElement(infoTable);
+    expect(detailPane).toContainElement(screen.getByText('PUNTATE (12)'));
+
+    // External links sit directly below the Play row, not inside the info table
+    const playRow = screen.getByTestId('anime-play-primary').parentElement;
+    const linksRow = screen.getByTestId('anime-external-links-row');
+    expect(playRow?.nextElementSibling).toBe(linksRow);
+    expect(infoTable).not.toContainElement(linksRow);
+
+    // Clicking external links opens their URLs
+    fireEvent.click(screen.getByTestId('anime-link-trailer'));
+    fireEvent.click(screen.getByTestId('anime-link-mal'));
+    fireEvent.click(screen.getByTestId('anime-link-anilist'));
+
+    expect(windowOpenSpy).toHaveBeenCalledWith(
+      'https://www.youtube.com/watch?v=example',
+      '_blank',
+      'noopener,noreferrer'
+    );
+    expect(windowOpenSpy).toHaveBeenCalledWith(
+      'https://myanimelist.net/anime/52299',
+      '_blank',
+      'noopener,noreferrer'
+    );
+    expect(windowOpenSpy).toHaveBeenCalledWith(
+      'https://anilist.co/anime/151807',
+      '_blank',
+      'noopener,noreferrer'
+    );
   });
 
   it('supports favorites, clipboard share, server switch, list view and large (>500) batch slicing', async () => {

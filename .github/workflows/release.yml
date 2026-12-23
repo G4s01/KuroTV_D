@@ -143,8 +143,8 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           TAURI_SIGNING_PUBLIC_KEY: ${{ secrets.TAURI_SIGNING_PUBLIC_KEY }}
           VITE_UPDATE_MANIFEST_URL: ${{ vars.VITE_UPDATE_MANIFEST_URL || 'https://kuro-tv.g4s01.workers.dev/desktop/latest.json' }}
-          VITE_OTA_TOKEN: ${{ secrets.OTA_SECRET_TOKEN }}
-          VITE_KURO_TV_SECRET_TOKEN: ${{ secrets.OTA_SECRET_TOKEN }}
+          VITE_OTA_TOKEN: ${{ secrets.KURO_TV_SECRET_TOKEN || secrets.OTA_SECRET_TOKEN }}
+          VITE_KURO_TV_SECRET_TOKEN: ${{ secrets.KURO_TV_SECRET_TOKEN || secrets.OTA_SECRET_TOKEN }}
           VITE_MAL_CLIENT_ID: ${{ vars.VITE_MAL_CLIENT_ID || '' }}
           VITE_TMDB_READ_TOKEN: ${{ secrets.VITE_TMDB_READ_TOKEN }}
           TARGET_TRIPLE: ${{ matrix.target }}
@@ -184,8 +184,8 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           TAURI_SIGNING_PUBLIC_KEY: ${{ secrets.TAURI_SIGNING_PUBLIC_KEY }}
           VITE_UPDATE_MANIFEST_URL: ${{ vars.VITE_UPDATE_MANIFEST_URL || 'https://kuro-tv.g4s01.workers.dev/desktop/latest.json' }}
-          VITE_OTA_TOKEN: ${{ secrets.OTA_SECRET_TOKEN }}
-          VITE_KURO_TV_SECRET_TOKEN: ${{ secrets.OTA_SECRET_TOKEN }}
+          VITE_OTA_TOKEN: ${{ secrets.KURO_TV_SECRET_TOKEN || secrets.OTA_SECRET_TOKEN }}
+          VITE_KURO_TV_SECRET_TOKEN: ${{ secrets.KURO_TV_SECRET_TOKEN || secrets.OTA_SECRET_TOKEN }}
           VITE_MAL_CLIENT_ID: ${{ vars.VITE_MAL_CLIENT_ID || '' }}
           VITE_TMDB_READ_TOKEN: ${{ secrets.VITE_TMDB_READ_TOKEN }}
           TARGET_TRIPLE: ${{ matrix.target }}

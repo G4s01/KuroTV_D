@@ -353,6 +353,7 @@ export const AppShell: React.FC = () => {
 
   const isHomeVisible = currentRoute.name === 'home';
   const isPlayerRoute = currentRoute.name === 'player';
+  const isAnimeRoute = currentRoute.name === 'anime';
   const hasPendingUpdate = Boolean(
     pendingUpdate?.isUpdateAvailable && pendingUpdate.manifest
   );
@@ -393,7 +394,13 @@ export const AppShell: React.FC = () => {
 
       <main
         className={styles.main}
-        style={isPlayerRoute ? { padding: 0, overflow: 'hidden' } : undefined}
+        style={
+          isPlayerRoute
+            ? { padding: 0, overflow: 'hidden' }
+            : isAnimeRoute
+              ? { overflow: 'hidden' }
+              : undefined
+        }
       >
         {/* HOME kept mounted so search state persists across detail/subpage navigation */}
         <section
@@ -429,7 +436,13 @@ export const AppShell: React.FC = () => {
           <section
             aria-label="DETTAGLIO ANIME"
             className={styles.tabPane}
-            style={{ padding: 0, height: '100%' }}
+            style={{
+              padding: 0,
+              height: '100%',
+              minHeight: 0,
+              overflow: 'hidden',
+              flex: '1 1 0%',
+            }}
           >
             <AnimeDetailView
               animeId={currentRoute.animeId}

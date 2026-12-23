@@ -40,6 +40,21 @@ if (!bucket || !key || !filePath) {
   process.exit(1);
 }
 
+// Strict isolation: KuroTV Desktop may only write under the `desktop/` prefix.
+if (
+  key.startsWith('/') ||
+  !key.startsWith('desktop/') ||
+  key.length <= 'desktop/'.length ||
+  key.includes('..') ||
+  key.includes('\\') ||
+  key.includes('\0')
+) {
+  console.error(
+    `Errore: Chiave R2 non consentita '${key}'. KuroTV_D può caricare esclusivamente sotto il prefisso 'desktop/' (nessuna scrittura su tv/, mobile/ o root).`
+  );
+  process.exit(1);
+}
+
 if (!fs.existsSync(filePath)) {
   console.error(`Errore: File non trovato: ${filePath}`);
   process.exit(1);

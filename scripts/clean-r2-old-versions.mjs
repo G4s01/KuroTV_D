@@ -6,12 +6,12 @@
  * versioned desktop artifacts inside `desktop/` to minimize storage bloat.
  *
  * Preserves strictly:
- * - TV root files (manifest.json, latest.apk, etc.)
- * - Mobile files (mobile/*)
+ * - TV files (tv/* including tv/manifest.json and tv/latest-*.apk) & legacy root aliases
+ * - Mobile files (mobile/* including mobile/manifest.json and mobile/latest.apk)
  * - desktop/latest.json
  * - desktop/manifest.json
  * - desktop/latest-* (canonical latest updater/installer binaries & .sig)
- * - secure-backups/*, mobile/secure-backups/*, desktop/secure-backups/*
+ * - secure-backups/*, tv/secure-backups/*, mobile/secure-backups/*, desktop/secure-backups/*
  *
  * Usage:
  *   node scripts/clean-r2-old-versions.mjs [--dry-run] [--yes] [bucket-name]
@@ -20,7 +20,7 @@
 import fs from 'fs';
 import path from 'path';
 import https from 'https';
-import { URL } from 'url';
+import { fileURLToPath, URL } from 'url';
 import readline from 'readline';
 
 function loadEnvFile(envPath) {
@@ -46,7 +46,7 @@ function loadEnvFile(envPath) {
   }
 }
 
-const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 loadEnvFile(path.join(rootDir, '.env.local'));
 loadEnvFile(path.join(rootDir, '.env'));
 
@@ -60,9 +60,14 @@ const privateBucket = process.env.R2_PRIVATE_BUCKET_NAME || 'kuro-tv';
 const bucketsToClean =
   targetBucketsFromArgs.length > 0 ? targetBucketsFromArgs : [privateBucket].filter(Boolean);
 
-const PROTECTED_KEYS = new Set([
+export const PROTECTED_KEYS = new Set([
   'manifest.json',
   'latest.apk',
+  'tv/manifest.json',
+  'tv/latest.apk',
+  'tv/latest-arm64-v8a.apk',
+  'tv/latest-armeabi-v7a.apk',
+  'tv/latest-x86_64.apk',
   'mobile/manifest.json',
   'mobile/latest.apk',
   'desktop/latest.json',
@@ -73,15 +78,21 @@ const PROTECTED_KEYS = new Set([
   'desktop/latest-windows-x86_64.exe',
 ]);
 
-function isDeletableOldDesktopVersion(key) {
+export function isDeletableOldDesktopVersion(key) {
+  if (!key || typeof key !== 'string') return false;
   if (PROTECTED_KEYS.has(key)) return false;
   if (
     key.startsWith('secure-backups/') ||
+    key.startsWith('tv/secure-backups/') ||
     key.startsWith('mobile/secure-backups/') ||
-    key.startsWith('desktop/secure-backups/')
+    key.startsWith('desktop/secure-backups/') ||
+    key.toLowerCase().includes('secure-backups/')
   ) {
     return false;
   }
+
+  // Strictly protect TV and Mobile prefixes before any matching
+  if (key.startsWith('tv/') || key.startsWith('mobile/')) return false;
 
   // Only inspect versioned desktop artifacts under desktop/ (never touch TV or Mobile keys)
   if (!key.startsWith('desktop/')) return false;
@@ -339,7 +350,12 @@ async function main() {
   console.log('═══════════════════════════════════════════════════════════════════');
 }
 
-main().catch((err) => {
-  console.error('\n❌ Errore irreversibile:', err.message || err);
-  process.exit(1);
-});
+const isMainModule =
+  Boolean(process.argv[1]) && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isMainModule) {
+  main().catch((err) => {
+    console.error('\n❌ Errore irreversibile:', err.message || err);
+    process.exit(1);
+  });
+}

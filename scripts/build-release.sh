@@ -273,6 +273,20 @@ main() {
   log "Bucket R2:  ${BOLD}${R2_PRIVATE_BUCKET_NAME}${NC}"
   log "Worker URL: ${BOLD}${OTA_WORKER_URL}${NC}"
 
+  # Ensure Desktop Vite builds embed the OTA token matching kuro-tv Worker resolution order:
+  # KURO-TV_SECRET_TOKEN -> KURO_TV_SECRET_TOKEN -> OTA_SECRET_TOKEN
+  RESOLVED_OTA_TOKEN="${VITE_OTA_TOKEN:-${VITE_KURO_TV_SECRET_TOKEN:-}}"
+  if [ -z "${RESOLVED_OTA_TOKEN}" ]; then
+    RESOLVED_OTA_TOKEN="$(node -p '(process.env["KURO-TV_SECRET_TOKEN"] || process.env.KURO_TV_SECRET_TOKEN || process.env.OTA_SECRET_TOKEN || "").trim()' 2>/dev/null || true)"
+  fi
+  if [ -n "${RESOLVED_OTA_TOKEN}" ]; then
+    export VITE_OTA_TOKEN="${VITE_OTA_TOKEN:-${RESOLVED_OTA_TOKEN}}"
+    export VITE_KURO_TV_SECRET_TOKEN="${VITE_KURO_TV_SECRET_TOKEN:-${RESOLVED_OTA_TOKEN}}"
+    log "Token OTA configurato per la build Desktop (valore nascosto)."
+  elif [ "${SKIP_BUILD}" -eq 0 ]; then
+    warn "Nessun token OTA rilevato (VITE_OTA_TOKEN / VITE_KURO_TV_SECRET_TOKEN / KURO-TV_SECRET_TOKEN / KURO_TV_SECRET_TOKEN / OTA_SECRET_TOKEN): il client potrebbe ricevere 401 dal Worker kuro-tv."
+  fi
+
   # ── 3. Versioning SemVer ───────────────────────────────────────────────────
   step "Versioning"
 
@@ -963,6 +977,10 @@ export function formatChangelog(entry: ChangelogEntry): string {
       upload_r2_file() {
         local key="$1"
         local file="$2"
+        if [[ "${key}" != desktop/* ]] || [[ "${key}" == *".."* ]]; then
+          err "Upload R2 bloccato: la chiave '${key}' non è confinata al prefisso 'desktop/'."
+          exit 1
+        fi
         if [ -n "${file}" ] && [ -f "${file}" ]; then
           node "${SCRIPTS_DIR}/upload-r2.mjs" "${R2_PRIVATE_BUCKET_NAME}" "${key}" "${file}" || {
             warn "Fallback Wrangler per ${key}..."

@@ -1,5 +1,9 @@
 import React from 'react';
 import { Maximize2, Play, RotateCcw, Star, X } from 'lucide-react';
+import anilistIcon from '@/assets/icons/anilist.svg';
+import myanimelistIcon from '@/assets/icons/myanimelist.svg';
+import youtubeIcon from '@/assets/icons/youtube.svg';
+import { openExternalUrl } from '@/services/tauri/platform';
 import { getContrastTextColor, useTheme } from '@/theme';
 import type { AnimeDetail } from '@/types';
 import styles from './anime.module.css';
@@ -30,6 +34,17 @@ export const AnimeHeaderBackdrop: React.FC<AnimeHeaderBackdropProps> = ({
   const posterSrc = anime.thumbnail || anime.image || anime.banner || '';
   const backdropSrc = anime.banner || posterSrc;
   const primaryContrast = getContrastTextColor(theme.colors.primary);
+
+  const trailerHref = anime.trailerUrl || anime.trailer;
+  const malHref =
+    anime.myanimelistLink ||
+    (anime.malId ? `https://myanimelist.net/anime/${anime.malId}` : undefined);
+  const anilistHref =
+    anime.anilistLink ||
+    (anime.anilistId
+      ? `https://anilist.co/anime/${anime.anilistId}`
+      : undefined);
+  const hasLinks = Boolean(trailerHref || malHref || anilistHref);
 
   React.useEffect(() => {
     const dialog = dialogRef.current;
@@ -138,6 +153,59 @@ export const AnimeHeaderBackdrop: React.FC<AnimeHeaderBackdropProps> = ({
             </button>
           )}
         </div>
+
+        {hasLinks && (
+          <div className={styles.linksRow} data-testid="anime-external-links-row">
+            {trailerHref && (
+              <button
+                type="button"
+                className={styles.externalLinkBtn}
+                onClick={() => void openExternalUrl(trailerHref)}
+                data-testid="anime-link-trailer"
+              >
+                <img
+                  src={youtubeIcon}
+                  alt=""
+                  className={styles.externalLinkIcon}
+                  aria-hidden="true"
+                />
+                <span>TRAILER</span>
+              </button>
+            )}
+            {malHref && (
+              <button
+                type="button"
+                className={styles.externalLinkBtn}
+                onClick={() => void openExternalUrl(malHref)}
+                data-testid="anime-link-mal"
+              >
+                <img
+                  src={myanimelistIcon}
+                  alt=""
+                  className={styles.externalLinkIcon}
+                  aria-hidden="true"
+                />
+                <span>MAL</span>
+              </button>
+            )}
+            {anilistHref && (
+              <button
+                type="button"
+                className={styles.externalLinkBtn}
+                onClick={() => void openExternalUrl(anilistHref)}
+                data-testid="anime-link-anilist"
+              >
+                <img
+                  src={anilistIcon}
+                  alt=""
+                  className={styles.externalLinkIcon}
+                  aria-hidden="true"
+                />
+                <span>ANILIST</span>
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {zoomOpen && posterSrc && (

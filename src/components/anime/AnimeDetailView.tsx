@@ -10,7 +10,6 @@ import {
   Server,
   Share2,
 } from 'lucide-react';
-import { AnimeCard } from '@/components/AnimeCard';
 import {
   BatchBottomSheet,
   type EpisodeBatch,
@@ -79,13 +78,15 @@ export const AnimeDetailView: React.FC<AnimeDetailViewProps> = ({
   autoPlayEpisode,
   onBack,
   onPlayEpisode,
-  onSelectAnime,
-  onSelectGenre,
+  onSelectAnime: _onSelectAnime,
+  onSelectGenre: _onSelectGenre,
 }) => {
   const { theme } = useTheme();
   const queryClient = useQueryClient();
   const layout = useResponsiveLayout();
   const scrollAreaRef = React.useRef<HTMLDivElement>(null);
+  const masterPaneRef = React.useRef<HTMLElement>(null);
+  const detailPaneRef = React.useRef<HTMLDivElement>(null);
 
   const {
     data: anime,
@@ -115,6 +116,9 @@ export const AnimeDetailView: React.FC<AnimeDetailViewProps> = ({
   React.useEffect(() => {
     setIsFavorite(AppStorage.isFavorite(animeId));
     setSelectedBatchId('');
+    if (scrollAreaRef.current) scrollAreaRef.current.scrollTop = 0;
+    if (masterPaneRef.current) masterPaneRef.current.scrollTop = 0;
+    if (detailPaneRef.current) detailPaneRef.current.scrollTop = 0;
   }, [animeId]);
 
   React.useEffect(() => {
@@ -236,10 +240,15 @@ export const AnimeDetailView: React.FC<AnimeDetailViewProps> = ({
 
   const rowVirtualizer = useVirtualizer({
     count: episodeRows.length,
-    getScrollElement: () => scrollAreaRef.current,
+    getScrollElement: () =>
+      layout.isMasterDetail ? detailPaneRef.current : scrollAreaRef.current,
     estimateSize: () => (viewMode === 'list' ? 62 : 66),
     overscan: 4,
   });
+
+  React.useEffect(() => {
+    rowVirtualizer.measure();
+  }, [layout.isMasterDetail, rowVirtualizer]);
 
   const virtualRows = rowVirtualizer.getVirtualItems();
 
@@ -565,46 +574,6 @@ export const AnimeDetailView: React.FC<AnimeDetailViewProps> = ({
     </div>
   );
 
-  const renderGenresSection = () =>
-    anime.genres && anime.genres.length > 0 ? (
-      <div className={styles.sectionCard}>
-        <h2 className={styles.sectionHeading}>GENERI</h2>
-        <div className={styles.genreList}>
-          {anime.genres.map((genre) => (
-            <button
-              key={genre}
-              type="button"
-              className={styles.genreChip}
-              onClick={() => onSelectGenre?.(genre)}
-            >
-              {genre.toUpperCase()}
-            </button>
-          ))}
-        </div>
-      </div>
-    ) : null;
-
-  const renderRelatedGroup = (title: string, items?: AnimeItem[]) => {
-    if (!items || items.length === 0) return null;
-    return (
-      <div className={styles.sectionCard}>
-        <h2 className={styles.sectionHeading}>{title}</h2>
-        <div className={styles.relatedStrip}>
-          {items.map((item) => (
-            <div key={item.id} className={styles.relatedCardWrap}>
-              <AnimeCard
-                anime={item}
-                width={150}
-                height={218}
-                onPress={() => onSelectAnime(item)}
-              />
-            </div>
-          ))}
-        </div>
-      </div>
-    );
-  };
-
   return (
     <section
       className={styles.screen}
@@ -694,12 +663,19 @@ export const AnimeDetailView: React.FC<AnimeDetailViewProps> = ({
         </div>
       </div>
 
-      <div ref={scrollAreaRef} className={styles.scrollArea}>
+      <div
+        ref={scrollAreaRef}
+        className={`${styles.scrollArea} ${
+          layout.isMasterDetail ? styles.scrollAreaSplit : ''
+        }`}
+      >
         {layout.isMasterDetail ? (
           <div className={styles.masterDetail} data-layout="master-detail">
             <aside
+              ref={masterPaneRef}
               className={styles.masterPane}
               style={{ width: `${layout.leftMasterWidth}px` }}
+              data-testid="anime-master-pane"
             >
               <AnimeHeaderBackdrop
                 anime={anime}
@@ -714,12 +690,13 @@ export const AnimeDetailView: React.FC<AnimeDetailViewProps> = ({
               <AnimeInfoTable anime={anime} />
             </aside>
 
-            <div className={styles.detailPane}>
+            <div
+              ref={detailPaneRef}
+              className={styles.detailPane}
+              data-testid="anime-detail-pane"
+            >
               <AnimeSynopsis synopsis={anime.synopsis || anime.description} />
-              {renderGenresSection()}
               {renderEpisodesSection()}
-              {renderRelatedGroup('CORRELATI', anime.related)}
-              {renderRelatedGroup('ANIME SIMILI', anime.similar)}
             </div>
           </div>
         ) : (
@@ -737,10 +714,7 @@ export const AnimeDetailView: React.FC<AnimeDetailViewProps> = ({
             />
             <AnimeSynopsis synopsis={anime.synopsis || anime.description} />
             <AnimeInfoTable anime={anime} />
-            {renderGenresSection()}
             {renderEpisodesSection()}
-            {renderRelatedGroup('CORRELATI', anime.related)}
-            {renderRelatedGroup('ANIME SIMILI', anime.similar)}
           </div>
         )}
       </div>

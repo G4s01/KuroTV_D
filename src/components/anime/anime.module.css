@@ -93,18 +93,27 @@
   overflow-y: auto;
 }
 
+.scrollAreaSplit {
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
 /* MASTER-DETAIL LAYOUT */
 .masterDetail {
   display: flex;
-  align-items: flex-start;
-  min-height: 100%;
+  align-items: stretch;
+  flex: 1;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .masterPane {
-  position: sticky;
-  top: 0;
-  max-height: 100%;
+  height: 100%;
+  min-height: 0;
   overflow-y: auto;
+  overscroll-behavior-y: contain;
   padding: 20px;
   border-right: 1px solid var(--kuro-border);
   display: flex;
@@ -116,6 +125,10 @@
 .detailPane {
   flex: 1;
   min-width: 0;
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
   padding: 20px 24px 36px;
   display: flex;
   flex-direction: column;
@@ -127,6 +140,12 @@
   display: flex;
   flex-direction: column;
   gap: 18px;
+}
+
+.masterPane > *,
+.detailPane > *,
+.singlePane > * {
+  flex-shrink: 0;
 }
 
 /* HEADER BACKDROP / POSTER + PLAY CTA */
@@ -382,6 +401,10 @@
   border-right: none;
 }
 
+.infoCell:nth-last-child(-n + 2) {
+  border-bottom: none;
+}
+
 .infoLabel {
   font-size: 9px;
   font-weight: 800;
@@ -401,23 +424,33 @@
   white-space: nowrap;
 }
 
+.infoValueWrap {
+  white-space: normal;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
 .linksRow {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  padding: 10px 12px;
-  background: var(--kuro-surface);
+  width: 100%;
 }
 
 .externalLinkBtn {
+  flex: 1 1 0;
+  min-width: 84px;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  height: 32px;
+  height: 36px;
   padding: 0 10px;
-  border-radius: 7px;
+  border-radius: 8px;
   border: 1px solid var(--kuro-border);
-  background: var(--kuro-card);
+  background: var(--kuro-surface);
   color: var(--kuro-text);
   font-family: var(--kuro-font-mono);
   font-size: 10px;
@@ -429,6 +462,7 @@
 
 .externalLinkBtn:hover {
   border-color: var(--kuro-primary);
+  background: var(--kuro-card);
 }
 
 .externalLinkIcon {
@@ -483,32 +517,6 @@
   letter-spacing: 0.6px;
   text-transform: uppercase;
   cursor: pointer;
-}
-
-/* GENRES */
-.genreList {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.genreChip {
-  padding: 5px 10px;
-  border-radius: 999px;
-  border: 1px solid var(--kuro-border);
-  background: var(--kuro-surface);
-  color: var(--kuro-text-secondary);
-  font-family: var(--kuro-font-mono);
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.5px;
-  text-transform: uppercase;
-  cursor: pointer;
-}
-
-.genreChip:hover {
-  color: var(--kuro-text);
-  border-color: var(--kuro-primary);
 }
 
 /* EPISODE CONTROLS BAR */
@@ -580,18 +588,6 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-}
-
-/* RELATED CAROUSEL */
-.relatedStrip {
-  display: flex;
-  gap: 14px;
-  overflow-x: auto;
-  padding-bottom: 6px;
-}
-
-.relatedCardWrap {
-  flex-shrink: 0;
 }
 
 .emptyNotice {
