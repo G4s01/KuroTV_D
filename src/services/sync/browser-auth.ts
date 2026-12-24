@@ -475,7 +475,7 @@ class SyncBrowserAuthServiceClass {
       this.activeCancelResolve = null;
       this.loginInFlight = false;
       if (sid) {
-        await this.cancelLoopbackServer(sid);
+        void this.cancelLoopbackServer(sid);
       }
       this.notify();
     }
@@ -523,7 +523,6 @@ class SyncBrowserAuthServiceClass {
 
     if (parsed.error) {
       AppStorage.remove(StorageKeys.SYNC_OAUTH_PENDING);
-      await this.cancelLoopbackServer(pending.loopbackSessionId);
       const errRes: SyncBrowserAuthResult = {
         ok: false,
         cancelled: parsed.error === 'access_denied',
@@ -538,39 +537,59 @@ class SyncBrowserAuthServiceClass {
         });
       }
       this.lastCallbackOutcome = { state: pending.state, result: errRes };
+      if (this.activeSessionId === pending.loopbackSessionId) {
+        this.activeSessionId = null;
+      }
+      void this.cancelLoopbackServer(pending.loopbackSessionId);
       return errRes;
     }
 
     if (!parsed.state || parsed.state !== pending.state) {
       AppStorage.remove(StorageKeys.SYNC_OAUTH_PENDING);
-      await this.cancelLoopbackServer(pending.loopbackSessionId);
       const csrfRes: SyncBrowserAuthResult = {
         ok: false,
         error: 'VERIFICA DI SICUREZZA (STATE CSRF) FALLITA. LOGIN ANNULLATO.',
       };
+      if (!callbackKey.endsWith(':')) {
+        this.handledCallbackResults.set(callbackKey, {
+          result: csrfRes,
+          ts: Date.now(),
+        });
+      }
       this.lastCallbackOutcome = { state: pending.state, result: csrfRes };
+      if (this.activeSessionId === pending.loopbackSessionId) {
+        this.activeSessionId = null;
+      }
+      void this.cancelLoopbackServer(pending.loopbackSessionId);
       return csrfRes;
     }
 
     const exchangeToken = parsed.token || parsed.code;
     if (!exchangeToken) {
       AppStorage.remove(StorageKeys.SYNC_OAUTH_PENDING);
-      await this.cancelLoopbackServer(pending.loopbackSessionId);
       const missingRes: SyncBrowserAuthResult = {
         ok: false,
         error: 'TOKEN DI AUTORIZZAZIONE MANCANTE NEL CALLBACK.',
       };
       this.lastCallbackOutcome = { state: pending.state, result: missingRes };
+      if (this.activeSessionId === pending.loopbackSessionId) {
+        this.activeSessionId = null;
+      }
+      void this.cancelLoopbackServer(pending.loopbackSessionId);
       return missingRes;
     }
 
-    // Consume pending session immediately before token exchange for idempotency
+    // Consume pending session and register in-flight deduplication SYNCHRONOUSLY
+    // (before any await) so simultaneous delivery from kuro://sync-oauth-callback
+    // event and sync_oauth_wait_callback IPC shares the same exchange promise.
     AppStorage.remove(StorageKeys.SYNC_OAUTH_PENDING);
-    await this.cancelLoopbackServer(pending.loopbackSessionId);
+    const pendingServerUrl = pending.serverUrl;
+    const pendingState = pending.state;
+    const pendingLoopbackSessionId = pending.loopbackSessionId;
 
     // Always use pending.serverUrl (never trust a server URL from the callback query string)
     const exchangePromise = SyncManager.connectWithToken(
-      pending.serverUrl,
+      pendingServerUrl,
       exchangeToken,
       parsed.profile
     )
@@ -588,6 +607,16 @@ class SyncBrowserAuthServiceClass {
             ? err.message.toUpperCase()
             : 'COLLEGAMENTO KUROSYNC FALLITO.',
       }))
+      .then((result) => {
+        if (!callbackKey.endsWith(':')) {
+          this.handledCallbackResults.set(callbackKey, {
+            result,
+            ts: Date.now(),
+          });
+        }
+        this.lastCallbackOutcome = { state: pendingState, result };
+        return result;
+      })
       .finally(() => {
         if (this.inFlightCallbackKey === callbackKey) {
           this.inFlightCallbackKey = null;
@@ -597,16 +626,12 @@ class SyncBrowserAuthServiceClass {
 
     this.inFlightCallbackKey = callbackKey;
     this.inFlightCallbackPromise = exchangePromise;
-
-    const result = await exchangePromise;
-    if (!callbackKey.endsWith(':')) {
-      this.handledCallbackResults.set(callbackKey, {
-        result,
-        ts: Date.now(),
-      });
+    if (this.activeSessionId === pendingLoopbackSessionId) {
+      this.activeSessionId = null;
     }
-    this.lastCallbackOutcome = { state: pending.state, result };
-    return result;
+    void this.cancelLoopbackServer(pendingLoopbackSessionId);
+
+    return await exchangePromise;
   }
 }
 
