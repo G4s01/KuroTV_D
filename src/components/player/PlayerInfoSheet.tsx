@@ -76,7 +76,7 @@ export const PlayerInfoSheet: React.FC<PlayerInfoSheetProps> = React.memo(
     return (
       <dialog
         ref={dialogRef}
-        className={styles.sheetDialog}
+        className={`${styles.sheetDialog} ${styles.infoDialog}`}
         aria-labelledby="player-info-title"
         onCancel={(e) => {
           e.preventDefault();
@@ -105,14 +105,14 @@ export const PlayerInfoSheet: React.FC<PlayerInfoSheetProps> = React.memo(
           </button>
         </div>
 
-        <div className={styles.sheetBody}>
+        <div className={`${styles.sheetBody} ${styles.infoSheetBody}`}>
           <div className={styles.infoTopRow}>
             {animeImage && (
               <img src={animeImage} alt={animeTitle} className={styles.infoPoster} />
             )}
 
             <div className={styles.infoMetaCol}>
-              <h3 className={styles.sheetTitle} style={{ fontSize: 16 }}>
+              <h3 className={styles.infoTitle}>
                 {animeTitle}
               </h3>
 
@@ -127,13 +127,13 @@ export const PlayerInfoSheet: React.FC<PlayerInfoSheetProps> = React.memo(
               </span>
 
               {episodeTitle && (
-                <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--kuro-text-secondary)' }}>
+                <span className={styles.infoEpisodeTitle}>
                   {episodeTitle}
                 </span>
               )}
 
               {(releaseYear || status) && (
-                <span style={{ fontSize: 11, color: 'var(--kuro-text-muted)' }}>
+                <span className={styles.infoMetaLine}>
                   {[releaseYear ? String(releaseYear) : '', status || '']
                     .filter(Boolean)
                     .join(' • ')
@@ -143,7 +143,7 @@ export const PlayerInfoSheet: React.FC<PlayerInfoSheetProps> = React.memo(
 
               {safeGenres.length > 0 && (
                 <div className={styles.genreChips}>
-                  {safeGenres.slice(0, 8).map((g) => (
+                  {safeGenres.slice(0, 16).map((g) => (
                     <span key={g} className={styles.genreChip}>
                       {g.toUpperCase()}
                     </span>
@@ -153,7 +153,12 @@ export const PlayerInfoSheet: React.FC<PlayerInfoSheetProps> = React.memo(
             </div>
           </div>
 
-          <p className={`${styles.synopsisBox} kuro-raw-text`}>{activeDescription}</p>
+          <div className={styles.infoSection}>
+            <span className={styles.infoSectionLabel}>
+              {episodeDescription ? 'TRAMA EPISODIO' : 'SINOSSI'}
+            </span>
+            <p className={`${styles.synopsisBox} kuro-raw-text`}>{activeDescription}</p>
+          </div>
         </div>
       </dialog>
     );

@@ -19,7 +19,17 @@ export type AppRoute =
   | { name: 'explore' }
   | { name: 'downloads' }
   | { name: 'mal' }
-  | { name: 'anime'; animeId: string; title?: string; autoPlayEpisode?: string }
+  | {
+      name: 'anime';
+      animeId: string;
+      title?: string;
+      autoPlayEpisode?: string;
+      returnToPlayer?: {
+        episodeId: string;
+        episodeNumber: number;
+        localUri?: string;
+      };
+    }
   | {
       name: 'player';
       animeId: string;

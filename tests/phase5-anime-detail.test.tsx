@@ -539,4 +539,71 @@ describe('Phase 5: Anime Detail Master-Detail, Episodes & Deep Links', () => {
       await screen.findByRole('button', { name: 'SCARICA EPISODIO 1' })
     ).toBeInTheDocument();
   });
+
+  it('shows a direct return-to-player button when opened from the player and collapses duplicate anime stack', async () => {
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(() => Promise.resolve());
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+    const detail = makeDetail(6);
+    vi.spyOn(AnimeWorldScraper, 'getAnimeDetail').mockResolvedValue(detail);
+    vi.spyOn(AnimeWorldScraper, 'getHomePage').mockResolvedValue({
+      sliders: [],
+      trending: [],
+      all: [],
+      subITA: [],
+      dubbed: [],
+      ongoing: [],
+      newAdded: [],
+      upcoming: [],
+      upcomingTitle: 'IN ARRIVO',
+      topAnime: [],
+    });
+    vi.spyOn(AnimeWorldScraper, 'resolveEpisodeVideo').mockResolvedValue({
+      url: 'https://cdn.example.com/ep3.mp4',
+      format: 'mp4',
+      serverName: 'Server 9',
+      serverId: '9',
+      headers: {},
+    });
+
+    renderWithProviders(<AppShell />);
+
+    // Open anime detail -> player via deep link
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent('kuro:deep-link', {
+          detail: ['https://www.animeworld.ac/play/solo-leveling/ep-tok-3'],
+        })
+      );
+    });
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('VIDEO PLAYER')).toBeInTheDocument();
+    });
+
+    // Open series details from player header
+    fireEvent.click(
+      screen.getByRole('button', { name: 'VAI ALLA SCHEDA DETTAGLI SERIE' })
+    );
+
+    const returnBtn = await screen.findByTestId('anime-return-to-player-btn');
+    expect(returnBtn).toHaveTextContent("TORNA ALL'EP. 3");
+
+    // Clicking the return button goes directly back to the playing episode
+    fireEvent.click(returnBtn);
+    await waitFor(() => {
+      expect(screen.getByLabelText('VIDEO PLAYER')).toBeInTheDocument();
+    });
+
+    // Return to details again and verify Back does not show a duplicate anime detail screen
+    fireEvent.click(
+      screen.getByRole('button', { name: 'VAI ALLA SCHEDA DETTAGLI SERIE' })
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId('anime-detail-screen')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId('anime-back-btn'));
+    await waitFor(() => {
+      expect(screen.queryByTestId('anime-detail-screen')).not.toBeInTheDocument();
+    });
+  });
 });

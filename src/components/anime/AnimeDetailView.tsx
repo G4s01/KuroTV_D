@@ -4,6 +4,7 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import {
   ArrowLeft,
   Check,
+  Play,
   RefreshCw,
 } from 'lucide-react';
 import {
@@ -17,6 +18,7 @@ import { DownloadService, type DownloadStatus } from '@/services/downloads';
 import { animeDetailQueryOptions } from '@/services/queries';
 import { AppStorage } from '@/services/storage';
 import { buildAnimeShareUrl } from '@/services/sync/deep-link';
+import { getContrastTextColor, useTheme } from '@/theme';
 import type { AnimeDetail, AnimeItem, Episode } from '@/types';
 import { AnimeControlsBar } from './AnimeControlsBar';
 import {
@@ -56,6 +58,8 @@ export interface AnimeDetailViewProps {
   animeId: string;
   initialTitle?: string;
   autoPlayEpisode?: string;
+  returnToPlayerEpisode?: number;
+  onReturnToPlayer?: () => void;
   onBack: () => void;
   onPlayEpisode: (
     anime: AnimeDetail,
@@ -70,11 +74,15 @@ export const AnimeDetailView: React.FC<AnimeDetailViewProps> = ({
   animeId,
   initialTitle,
   autoPlayEpisode,
+  returnToPlayerEpisode,
+  onReturnToPlayer,
   onBack,
   onPlayEpisode,
   onSelectAnime: _onSelectAnime,
   onSelectGenre: _onSelectGenre,
 }) => {
+  const { theme } = useTheme();
+  const primaryContrast = getContrastTextColor(theme.colors.primary);
   const queryClient = useQueryClient();
   const layout = useResponsiveLayout();
   const scrollAreaRef = React.useRef<HTMLDivElement>(null);
@@ -600,6 +608,25 @@ export const AnimeDetailView: React.FC<AnimeDetailViewProps> = ({
             </span>
           )}
         </div>
+        {onReturnToPlayer && typeof returnToPlayerEpisode === 'number' && (
+          <div className={styles.topActions}>
+            <button
+              type="button"
+              className={styles.returnToPlayerBtn}
+              style={{
+                backgroundColor: theme.colors.primary,
+                borderColor: theme.colors.primary,
+                color: primaryContrast,
+              }}
+              onClick={onReturnToPlayer}
+              aria-label={`TORNA ALL'EPISODIO ${returnToPlayerEpisode}`}
+              data-testid="anime-return-to-player-btn"
+            >
+              <Play size={13} fill="currentColor" aria-hidden="true" />
+              <span>TORNA ALL&apos;EP. {returnToPlayerEpisode}</span>
+            </button>
+          </div>
+        )}
       </div>
 
       <div

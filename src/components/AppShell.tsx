@@ -486,6 +486,22 @@ export const AppShell: React.FC = () => {
                   ? currentRoute.autoPlayEpisode
                   : undefined
               }
+              returnToPlayerEpisode={currentRoute.returnToPlayer?.episodeNumber}
+              onReturnToPlayer={
+                currentRoute.returnToPlayer
+                  ? () => {
+                      const target = currentRoute.returnToPlayer!;
+                      navigate({
+                        name: 'player',
+                        animeId: currentRoute.animeId,
+                        episodeId: target.episodeId,
+                        episodeNumber: target.episodeNumber,
+                        animeTitle: currentRoute.title,
+                        localUri: target.localUri,
+                      });
+                    }
+                  : undefined
+              }
               onBack={goBack}
               onPlayEpisode={(anime: AnimeDetail, episode: Episode) => {
                 if (currentRoute.autoPlayEpisode) {

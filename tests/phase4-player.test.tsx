@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AniSkipButton } from '@/components/AniSkipButton';
 import { ServerBottomSheet } from '@/components/ServerBottomSheet';
 import {
+  AUTO_HIDE_CONTROLS_DELAY_MS,
   FULLSCREEN_EDGE_THRESHOLD_PX,
   MAX_STALL_AUTO_RELOADS,
   PlayerEpisodesCarouselSheet,
@@ -568,7 +569,8 @@ describe('Phase 4 — ServerBottomSheet & VideoPlayerView Desktop Integration', 
     await waitFor(() => expect(onPipChange).toHaveBeenCalledWith(false));
   });
 
-  it('auto-hides player OSD after 3.5s even while currentTime advances during playback', async () => {
+  it('auto-hides player OSD after 1.75s even while currentTime advances during playback', async () => {
+    expect(AUTO_HIDE_CONTROLS_DELAY_MS).toBe(1750);
     vi.spyOn(AnimeWorldScraper, 'getAnimeDetail').mockResolvedValue(MOCK_DETAIL);
     vi.spyOn(AnimeWorldScraper, 'resolveEpisodeVideo').mockResolvedValue({
       url: 'https://cdn.example.com/ep1.mp4',
@@ -607,9 +609,9 @@ describe('Phase 4 — ServerBottomSheet & VideoPlayerView Desktop Integration', 
       });
       expect(osd.className).not.toMatch(/osdHidden/);
 
-      // Simulate timeupdate firing continuously while playing
+      // Simulate timeupdate firing continuously while playing up to 1.5s -> still visible
       let t = 1;
-      for (let i = 0; i < 16; i += 1) {
+      for (let i = 0; i < 6; i += 1) {
         t += 0.25;
         Object.defineProperty(video, 'currentTime', { value: t, configurable: true });
         act(() => {
@@ -617,9 +619,17 @@ describe('Phase 4 — ServerBottomSheet & VideoPlayerView Desktop Integration', 
           vi.advanceTimersByTime(250);
         });
       }
+      expect(osd.className).not.toMatch(/osdHidden/);
 
-      // After 4s total, OSD must have auto-hidden despite continuous timeupdate
+      // Advance past 1.75s total -> auto-hidden with normal fade (not instant)
+      t += 0.35;
+      Object.defineProperty(video, 'currentTime', { value: t, configurable: true });
+      act(() => {
+        fireEvent.timeUpdate(video);
+        vi.advanceTimersByTime(350);
+      });
       expect(osd.className).toMatch(/osdHidden/);
+      expect(osd.className).not.toMatch(/osdHiddenInstant/);
 
       // Moving the mouse restores OSD
       act(() => {
@@ -631,14 +641,14 @@ describe('Phase 4 — ServerBottomSheet & VideoPlayerView Desktop Integration', 
       const footer = osd.querySelector('footer')!;
       act(() => {
         fireEvent.pointerEnter(footer);
-        vi.advanceTimersByTime(5000);
+        vi.advanceTimersByTime(3000);
       });
       expect(osd.className).not.toMatch(/osdHidden/);
 
-      // Leaving footer re-arms auto-hide
+      // Leaving footer re-arms auto-hide (1.75s)
       act(() => {
         fireEvent.pointerLeave(footer);
-        vi.advanceTimersByTime(3600);
+        vi.advanceTimersByTime(1850);
       });
       expect(osd.className).toMatch(/osdHidden/);
     } finally {
@@ -646,7 +656,7 @@ describe('Phase 4 — ServerBottomSheet & VideoPlayerView Desktop Integration', 
     }
   });
 
-  it('hides player OSD immediately on mouse leave, entering fullscreen, and fullscreen edges', async () => {
+  it('hides player OSD instantaneously on mouse leave, entering fullscreen, and fullscreen edges', async () => {
     expect(isPointerAtViewportEdge(0, 400, 1280, 720)).toBe(true);
     expect(
       isPointerAtViewportEdge(640, FULLSCREEN_EDGE_THRESHOLD_PX, 1280, 720)
@@ -696,11 +706,12 @@ describe('Phase 4 — ServerBottomSheet & VideoPlayerView Desktop Integration', 
       toJSON: () => ({}),
     });
 
-    // Leaving player hides OSD immediately
+    // Leaving player hides OSD instantaneously
     act(() => {
       fireEvent.mouseLeave(root);
     });
     expect(osd.className).toMatch(/osdHidden/);
+    expect(osd.className).toMatch(/osdHiddenInstant/);
 
     // Moving back inside shows OSD
     act(() => {
@@ -708,7 +719,7 @@ describe('Phase 4 — ServerBottomSheet & VideoPlayerView Desktop Integration', 
     });
     expect(osd.className).not.toMatch(/osdHidden/);
 
-    // Entering fullscreen hides OSD immediately
+    // Entering fullscreen hides OSD instantaneously
     vi.useFakeTimers();
     try {
       const fsBtn = screen.getByRole('button', { name: 'SCHERMO INTERO' });
@@ -717,6 +728,7 @@ describe('Phase 4 — ServerBottomSheet & VideoPlayerView Desktop Integration', 
         await Promise.resolve();
       });
       expect(osd.className).toMatch(/osdHidden/);
+      expect(osd.className).toMatch(/osdHiddenInstant/);
 
       // Immediate synthetic mousemove right after fullscreen transition is ignored
       act(() => {
@@ -731,11 +743,12 @@ describe('Phase 4 — ServerBottomSheet & VideoPlayerView Desktop Integration', 
       });
       expect(osd.className).not.toMatch(/osdHidden/);
 
-      // Moving to screen edge while fullscreen hides OSD immediately
+      // Moving to screen edge while fullscreen hides OSD instantaneously
       act(() => {
         fireEvent.mouseMove(root, { clientX: 640, clientY: 2 });
       });
       expect(osd.className).toMatch(/osdHidden/);
+      expect(osd.className).toMatch(/osdHiddenInstant/);
 
       act(() => {
         fireEvent.mouseMove(root, { clientX: 400, clientY: 300 });
@@ -746,6 +759,7 @@ describe('Phase 4 — ServerBottomSheet & VideoPlayerView Desktop Integration', 
         fireEvent.mouseMove(root, { clientX: 1276, clientY: 300 });
       });
       expect(osd.className).toMatch(/osdHidden/);
+      expect(osd.className).toMatch(/osdHiddenInstant/);
     } finally {
       vi.useRealTimers();
     }
@@ -763,9 +777,15 @@ describe('Phase 4 — ServerBottomSheet & VideoPlayerView Desktop Integration', 
 
     const RouteProbe: React.FC = () => {
       const { currentRoute } = useRouter();
+      const returnEp =
+        currentRoute.name === 'anime'
+          ? currentRoute.returnToPlayer?.episodeNumber ?? ''
+          : '';
       return (
         <div data-testid="route-probe">
-          {currentRoute.name}:{currentRoute.name === 'anime' ? currentRoute.animeId : ''}
+          {currentRoute.name}:
+          {currentRoute.name === 'anime' ? currentRoute.animeId : ''}:
+          {returnEp}
         </div>
       );
     };
@@ -798,12 +818,12 @@ describe('Phase 4 — ServerBottomSheet & VideoPlayerView Desktop Integration', 
       screen.getByRole('button', { name: 'CHIUDI OPZIONI RIPRODUZIONE' })
     );
 
-    // Clicking DETTAGLI navigates to the series detail route
+    // Clicking DETTAGLI navigates to the series detail route preserving returnToPlayer
     fireEvent.click(
       screen.getByRole('button', { name: 'VAI ALLA SCHEDA DETTAGLI SERIE' })
     );
     expect(screen.getByTestId('route-probe')).toHaveTextContent(
-      `anime:${MOCK_DETAIL.id}`
+      `anime:${MOCK_DETAIL.id}:1`
     );
   });
 

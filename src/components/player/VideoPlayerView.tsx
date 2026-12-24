@@ -51,6 +51,7 @@ import { PlayerInfoSheet } from './PlayerInfoSheet';
 import styles from './player.module.css';
 
 const SPEED_OPTIONS = [0.75, 1.0, 1.25, 1.5, 2.0];
+export const AUTO_HIDE_CONTROLS_DELAY_MS = 1750;
 export const FULLSCREEN_EDGE_THRESHOLD_PX = 8;
 const FULLSCREEN_MOUSE_SUPPRESS_MS = 250;
 
@@ -89,7 +90,7 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
 }) => {
   const { theme } = useTheme();
   const primaryContrast = getContrastTextColor(theme.colors.primary);
-  const { stack, goBack, replace } = useRouter();
+  const { goBack, replace } = useRouter();
   const queryClient = useQueryClient();
 
   const videoRef = React.useRef<HTMLVideoElement | null>(null);
@@ -113,6 +114,7 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
   const [isBuffering, setIsBuffering] = React.useState(false);
   const [showManualReload, setShowManualReload] = React.useState(false);
   const [showControls, setShowControls] = React.useState(true);
+  const [hideInstantly, setHideInstantly] = React.useState(false);
   const [isScrubbing, setIsScrubbing] = React.useState(false);
   const [playbackSpeed, setPlaybackSpeed] = React.useState(1.0);
   const [volumePercent, setVolumePercent] = React.useState(() => AppStorage.getPlayerVolume());
@@ -191,6 +193,7 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
     isPointerOverControlsRef.current = false;
     clearAutoHideTimer();
     if (canHideImmediatelyRef.current) {
+      setHideInstantly(true);
       setShowControls(false);
     }
   }, [clearAutoHideTimer]);
@@ -203,9 +206,10 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
     hideControlsTimerRef.current = setTimeout(() => {
       hideControlsTimerRef.current = null;
       if (canAutoHideRef.current && !isPointerOverControlsRef.current) {
+        setHideInstantly(false);
         setShowControls(false);
       }
-    }, 3500);
+    }, AUTO_HIDE_CONTROLS_DELAY_MS);
   }, [clearAutoHideTimer]);
 
   const handleControlsPointerEnter = React.useCallback(() => {
@@ -574,6 +578,7 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
           fullscreenEnteredAtRef.current = Date.now();
           isPointerOverControlsRef.current = false;
           clearAutoHideTimer();
+          setHideInstantly(true);
           setShowControls(false);
         }
       });
@@ -635,6 +640,7 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
       userWantsPlaybackRef.current = false;
       videoEl.pause();
     }
+    setHideInstantly(false);
     setShowControls(true);
   }, []);
 
@@ -650,17 +656,17 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
   }, [isFullscreen, hideControlsImmediately]);
 
   const handleOpenSeriesDetail = React.useCallback(() => {
-    const prevRoute = stack.length >= 2 ? stack[stack.length - 2] : undefined;
-    if (prevRoute?.name === 'anime' && prevRoute.animeId === animeId) {
-      goBack();
-      return;
-    }
     replace({
       name: 'anime',
       animeId,
       title: animeDetail?.title || animeTitle,
+      returnToPlayer: {
+        episodeId,
+        episodeNumber,
+        localUri,
+      },
     });
-  }, [stack, animeId, animeDetail?.title, animeTitle, goBack, replace]);
+  }, [animeId, animeDetail?.title, animeTitle, episodeId, episodeNumber, localUri, replace]);
 
   const handleTogglePip = React.useCallback(async () => {
     const next = !isPipMode;
@@ -909,6 +915,7 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
           }
         }
         if (!showControls) {
+          setHideInstantly(false);
           setShowControls(true);
         } else {
           scheduleAutoHide();
@@ -1185,7 +1192,9 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
         </div>
       ) : (
         <div
-          className={`${styles.osdLayer} ${!showControls ? styles.osdHidden : ''}`}
+          className={`${styles.osdLayer} ${!showControls ? styles.osdHidden : ''} ${
+            !showControls && hideInstantly ? styles.osdHiddenInstant : ''
+          }`}
           data-testid="player-osd-layer"
           onClick={(e) => {
             if (e.target !== e.currentTarget) {

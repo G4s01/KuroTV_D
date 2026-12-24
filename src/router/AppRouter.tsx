@@ -104,7 +104,19 @@ export function RouterProvider({
         setActiveTab(route.name);
       }
       const prev = stackRef.current;
-      const nextStack = prev.length <= 1 ? [route] : [...prev.slice(0, -1), route];
+      const prevTop = prev[prev.length - 1];
+      const prevParent = prev.length >= 2 ? prev[prev.length - 2] : undefined;
+      const collapsesParentAnime =
+        route.name === 'anime' &&
+        prevTop?.name === 'player' &&
+        prevParent?.name === 'anime' &&
+        prevParent.animeId === route.animeId;
+      const nextStack =
+        prev.length <= 1
+          ? [route]
+          : collapsesParentAnime
+            ? [...prev.slice(0, -2), route]
+            : [...prev.slice(0, -1), route];
       stackRef.current = nextStack;
       setStack(nextStack);
     },

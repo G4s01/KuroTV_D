@@ -62,6 +62,10 @@
   pointer-events: none;
 }
 
+.osdHiddenInstant {
+  transition: none;
+}
+
 .osdHeader {
   display: flex;
   align-items: center;
@@ -515,6 +519,16 @@
   max-height: calc(100vh - 48px);
 }
 
+.infoDialog {
+  width: min(860px, calc(100vw - 48px));
+  max-height: min(680px, calc(100vh - 56px));
+}
+
+.infoSheetBody {
+  padding: 22px 24px;
+  gap: 18px;
+}
+
 .sheetDialog::backdrop {
   background: rgba(0, 0, 0, 0.78);
   backdrop-filter: blur(4px);
@@ -686,23 +700,66 @@
 
 .infoTopRow {
   display: flex;
-  gap: 16px;
+  align-items: flex-start;
+  gap: 22px;
 }
 
 .infoPoster {
-  width: 84px;
-  height: 120px;
-  border-radius: 8px;
+  width: 128px;
+  aspect-ratio: 1 / 1.45;
+  height: auto;
+  border-radius: 10px;
   object-fit: cover;
   background: var(--kuro-surface);
+  border: 1px solid var(--kuro-border);
   flex-shrink: 0;
 }
 
 .infoMetaCol {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
+  flex: 1;
+}
+
+.infoTitle {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 900;
+  letter-spacing: 0.6px;
+  line-height: 1.25;
+  text-transform: uppercase;
+}
+
+.infoEpisodeTitle {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--kuro-text);
+  line-height: 1.4;
+}
+
+.infoMetaLine {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  color: var(--kuro-text-secondary);
+}
+
+.infoSection {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--kuro-border);
+}
+
+.infoSectionLabel {
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.7px;
+  color: var(--kuro-text-muted);
+  text-transform: uppercase;
 }
 
 .infoBadge {
@@ -731,8 +788,8 @@
 
 .synopsisBox {
   margin: 0;
-  font-size: 13px;
-  line-height: 1.55;
+  font-size: 13.5px;
+  line-height: 1.65;
   color: var(--kuro-text-secondary);
   white-space: pre-line;
 }
