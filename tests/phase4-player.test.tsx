@@ -569,8 +569,8 @@ describe('Phase 4 — ServerBottomSheet & VideoPlayerView Desktop Integration', 
     await waitFor(() => expect(onPipChange).toHaveBeenCalledWith(false));
   });
 
-  it('auto-hides player OSD after 1.75s even while currentTime advances during playback', async () => {
-    expect(AUTO_HIDE_CONTROLS_DELAY_MS).toBe(1750);
+  it('auto-hides player OSD after 875ms even while currentTime advances during playback', async () => {
+    expect(AUTO_HIDE_CONTROLS_DELAY_MS).toBe(875);
     vi.spyOn(AnimeWorldScraper, 'getAnimeDetail').mockResolvedValue(MOCK_DETAIL);
     vi.spyOn(AnimeWorldScraper, 'resolveEpisodeVideo').mockResolvedValue({
       url: 'https://cdn.example.com/ep1.mp4',
@@ -609,9 +609,9 @@ describe('Phase 4 — ServerBottomSheet & VideoPlayerView Desktop Integration', 
       });
       expect(osd.className).not.toMatch(/osdHidden/);
 
-      // Simulate timeupdate firing continuously while playing up to 1.5s -> still visible
+      // Simulate timeupdate firing continuously while playing up to 750ms -> still visible
       let t = 1;
-      for (let i = 0; i < 6; i += 1) {
+      for (let i = 0; i < 3; i += 1) {
         t += 0.25;
         Object.defineProperty(video, 'currentTime', { value: t, configurable: true });
         act(() => {
@@ -621,12 +621,12 @@ describe('Phase 4 — ServerBottomSheet & VideoPlayerView Desktop Integration', 
       }
       expect(osd.className).not.toMatch(/osdHidden/);
 
-      // Advance past 1.75s total -> auto-hidden with normal fade (not instant)
-      t += 0.35;
+      // Advance past 875ms total -> auto-hidden with normal fade (not instant)
+      t += 0.2;
       Object.defineProperty(video, 'currentTime', { value: t, configurable: true });
       act(() => {
         fireEvent.timeUpdate(video);
-        vi.advanceTimersByTime(350);
+        vi.advanceTimersByTime(200);
       });
       expect(osd.className).toMatch(/osdHidden/);
       expect(osd.className).not.toMatch(/osdHiddenInstant/);
@@ -641,14 +641,14 @@ describe('Phase 4 — ServerBottomSheet & VideoPlayerView Desktop Integration', 
       const footer = osd.querySelector('footer')!;
       act(() => {
         fireEvent.pointerEnter(footer);
-        vi.advanceTimersByTime(3000);
+        vi.advanceTimersByTime(2000);
       });
       expect(osd.className).not.toMatch(/osdHidden/);
 
-      // Leaving footer re-arms auto-hide (1.75s)
+      // Leaving footer re-arms auto-hide (875ms)
       act(() => {
         fireEvent.pointerLeave(footer);
-        vi.advanceTimersByTime(1850);
+        vi.advanceTimersByTime(950);
       });
       expect(osd.className).toMatch(/osdHidden/);
     } finally {
@@ -714,6 +714,30 @@ describe('Phase 4 — ServerBottomSheet & VideoPlayerView Desktop Integration', 
     expect(osd.className).toMatch(/osdHiddenInstant/);
 
     // Moving back inside shows OSD
+    act(() => {
+      fireEvent.mouseMove(root, { clientX: 640, clientY: 360 });
+    });
+    expect(osd.className).not.toMatch(/osdHidden/);
+
+    // Window mouseout with null relatedTarget (leaving OS window) hides instantaneously
+    act(() => {
+      window.dispatchEvent(new MouseEvent('mouseout', { relatedTarget: null }));
+    });
+    expect(osd.className).toMatch(/osdHidden/);
+    expect(osd.className).toMatch(/osdHiddenInstant/);
+
+    // Moving back inside shows OSD, window blur hides instantaneously
+    act(() => {
+      fireEvent.mouseMove(root, { clientX: 640, clientY: 360 });
+    });
+    expect(osd.className).not.toMatch(/osdHidden/);
+    act(() => {
+      window.dispatchEvent(new Event('blur'));
+    });
+    expect(osd.className).toMatch(/osdHidden/);
+    expect(osd.className).toMatch(/osdHiddenInstant/);
+
+    // Moving back inside shows OSD before fullscreen check
     act(() => {
       fireEvent.mouseMove(root, { clientX: 640, clientY: 360 });
     });

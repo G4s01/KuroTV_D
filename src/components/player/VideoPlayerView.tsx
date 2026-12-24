@@ -51,7 +51,7 @@ import { PlayerInfoSheet } from './PlayerInfoSheet';
 import styles from './player.module.css';
 
 const SPEED_OPTIONS = [0.75, 1.0, 1.25, 1.5, 2.0];
-export const AUTO_HIDE_CONTROLS_DELAY_MS = 1750;
+export const AUTO_HIDE_CONTROLS_DELAY_MS = 875;
 export const FULLSCREEN_EDGE_THRESHOLD_PX = 8;
 const FULLSCREEN_MOUSE_SUPPRESS_MS = 250;
 
@@ -494,7 +494,41 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
     videoRef.current.playbackRate = playbackSpeed;
   }, [playbackSpeed]);
 
-  // OSD auto-hide after 3.5s (frozen during pause, scrubbing, hover on controls, loading/error, or open dialogs)
+  // Hide OSD instantaneously when cursor leaves the OS window or window loses focus
+  React.useEffect(() => {
+    const onPointerExitWindow = (e: MouseEvent | PointerEvent) => {
+      if (!e.relatedTarget) {
+        hideControlsImmediately();
+      }
+    };
+    const onDocumentMouseLeave = () => {
+      hideControlsImmediately();
+    };
+    const onWindowBlur = () => {
+      hideControlsImmediately();
+    };
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        hideControlsImmediately();
+      }
+    };
+
+    window.addEventListener('mouseout', onPointerExitWindow);
+    window.addEventListener('pointerout', onPointerExitWindow);
+    document.documentElement.addEventListener('mouseleave', onDocumentMouseLeave);
+    window.addEventListener('blur', onWindowBlur);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    return () => {
+      window.removeEventListener('mouseout', onPointerExitWindow);
+      window.removeEventListener('pointerout', onPointerExitWindow);
+      document.documentElement.removeEventListener('mouseleave', onDocumentMouseLeave);
+      window.removeEventListener('blur', onWindowBlur);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [hideControlsImmediately]);
+
+  // OSD auto-hide after AUTO_HIDE_CONTROLS_DELAY_MS (frozen during pause, scrubbing, hover on controls, loading/error, or open dialogs)
   React.useEffect(() => {
     if (!showControls || !canAutoHideControls) {
       clearAutoHideTimer();

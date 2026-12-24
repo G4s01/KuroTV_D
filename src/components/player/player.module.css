@@ -63,7 +63,7 @@
 }
 
 .osdHiddenInstant {
-  transition: none;
+  transition: none !important;
 }
 
 .osdHeader {
@@ -520,13 +520,18 @@
 }
 
 .infoDialog {
-  width: min(860px, calc(100vw - 48px));
-  max-height: min(680px, calc(100vh - 56px));
+  width: min(960px, calc(100vw - 48px));
+  max-width: calc(100vw - 48px);
+  height: min(620px, calc(100vh - 64px));
+  max-height: calc(100vh - 48px);
 }
 
 .infoSheetBody {
-  padding: 22px 24px;
-  gap: 18px;
+  padding: 24px 28px;
+  gap: 20px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .sheetDialog::backdrop {
@@ -701,11 +706,12 @@
 .infoTopRow {
   display: flex;
   align-items: flex-start;
-  gap: 22px;
+  gap: 24px;
+  flex-shrink: 0;
 }
 
 .infoPoster {
-  width: 128px;
+  width: 176px;
   aspect-ratio: 1 / 1.45;
   height: auto;
   border-radius: 10px;
@@ -718,14 +724,14 @@
 .infoMetaCol {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
   min-width: 0;
   flex: 1;
 }
 
 .infoTitle {
   margin: 0;
-  font-size: 19px;
+  font-size: 22px;
   font-weight: 900;
   letter-spacing: 0.6px;
   line-height: 1.25;
@@ -733,14 +739,14 @@
 }
 
 .infoEpisodeTitle {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 800;
   color: var(--kuro-text);
-  line-height: 1.4;
+  line-height: 1.45;
 }
 
 .infoMetaLine {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.5px;
   color: var(--kuro-text-secondary);
@@ -749,13 +755,14 @@
 .infoSection {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding-top: 14px;
+  gap: 10px;
+  padding-top: 16px;
   border-top: 1px solid var(--kuro-border);
+  flex-shrink: 0;
 }
 
 .infoSectionLabel {
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 900;
   letter-spacing: 0.7px;
   color: var(--kuro-text-muted);
@@ -764,32 +771,32 @@
 
 .infoBadge {
   align-self: flex-start;
-  padding: 3px 9px;
+  padding: 4px 10px;
   border-radius: 6px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 900;
 }
 
 .genreChips {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
 }
 
 .genreChip {
-  padding: 3px 8px;
+  padding: 4px 10px;
   border-radius: 6px;
   background: var(--kuro-surface);
   border: 1px solid var(--kuro-border);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   color: var(--kuro-text-secondary);
 }
 
 .synopsisBox {
   margin: 0;
-  font-size: 13.5px;
-  line-height: 1.65;
+  font-size: 14px;
+  line-height: 1.7;
   color: var(--kuro-text-secondary);
   white-space: pre-line;
 }
