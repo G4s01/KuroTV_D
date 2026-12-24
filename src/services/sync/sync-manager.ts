@@ -1381,11 +1381,18 @@ class SyncManagerClass {
 
       try {
         const profiles = await this.client.listProfiles();
+        const hadErrorState =
+          this.lastError !== null ||
+          this.lastErrorKind !== null ||
+          this.isErrorDismissed ||
+          this.isAutoSyncSuppressed;
         this.lastError = null;
         this.lastErrorKind = null;
         this.isErrorDismissed = false;
         this.isAutoSyncSuppressed = false;
-        this.notify();
+        if (hadErrorState) {
+          this.notify();
+        }
         return { ok: true, profiles };
       } catch (err: unknown) {
         const details = extractSyncErrorDetails(err);

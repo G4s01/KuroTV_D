@@ -667,6 +667,12 @@
   color: var(--kuro-primary, #e50914);
 }
 
+.noticeBoxSuccess {
+  border-color: var(--kuro-success, #10b981);
+  background: color-mix(in srgb, var(--kuro-success, #10b981) 14%, var(--kuro-card, #0d0d0d));
+  color: #34d399;
+}
+
 .errorBox {
   border: 1px solid var(--kuro-error, #ef4444);
   background: color-mix(in srgb, var(--kuro-error, #ef4444) 14%, var(--kuro-card, #0d0d0d));
@@ -676,18 +682,24 @@
 /* Metadata Grid (About) */
 .metaGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
   gap: 10px;
+}
+
+.metaGridFill {
+  flex: 1;
 }
 
 .metaItem {
   display: flex;
   flex-direction: column;
+  justify-content: center;
   gap: 4px;
-  padding: 10px 12px;
+  padding: 12px 14px;
   border-radius: 8px;
   background: var(--kuro-card, #0d0d0d);
   border: 1px solid var(--kuro-border, #2a2a2a);
+  min-inline-size: 0;
 }
 
 .metaLabel {
@@ -748,6 +760,111 @@
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
   font-family: var(--kuro-font-mono);
+}
+
+.changelogPreFill {
+  flex: 1;
+  min-block-size: 120px;
+  max-block-size: 240px;
+}
+
+.otaCard {
+  gap: 16px;
+  padding: 20px 22px;
+}
+
+.otaMainRow {
+  display: flex;
+  align-items: safe center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px 24px;
+}
+
+.otaIdentity {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex: 1 1 320px;
+  min-inline-size: 0;
+}
+
+.otaIconBox {
+  width: 44px;
+  height: 44px;
+  border-radius: 11px;
+  border: 1px solid var(--kuro-border, #2a2a2a);
+  background: var(--kuro-card, #0d0d0d);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.otaTextGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-inline-size: 0;
+}
+
+.otaTitleRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.otaStatusPill {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--kuro-border, #2a2a2a);
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  font-family: var(--kuro-font-mono);
+  white-space: nowrap;
+}
+
+.otaSubtitle {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--kuro-text-secondary, #d1d5db);
+  font-family: var(--kuro-font-mono);
+}
+
+.otaActions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.otaMetaStrip {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+@container settings-page (inline-size >= 680px) {
+  .otaMetaStrip {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@keyframes kuro-settings-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spinIcon {
+  animation: kuro-settings-spin 0.9s linear infinite;
 }
 
 .otaProgressWrap {

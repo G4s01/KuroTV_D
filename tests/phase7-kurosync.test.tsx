@@ -553,6 +553,108 @@ describe('Phase 7: KuroSync Desktop Integration, Merge, Tombstones & UI', () => 
     expect(screen.getByTestId('platform-group-tv')).toBeInTheDocument();
   });
 
+  it('keeps SyncProfileModal stable across inline callback re-renders and allows creating a profile', async () => {
+    AppStorage.setString(StorageKeys.SYNC_SERVER_URL, 'https://sync.kuro.example');
+    AppStorage.setString(StorageKeys.SYNC_DEVICE_TOKEN, 'tok-stable');
+    AppStorage.setString(StorageKeys.SYNC_PROFILE_ID, 'p1');
+    AppStorage.setString(StorageKeys.SYNC_PROFILE_NAME, 'Principale');
+
+    const listSpy = vi
+      .spyOn(KuroSyncClient.prototype, 'listProfiles')
+      .mockResolvedValue([
+        { id: 'p1', name: 'Principale', avatarColor: '#E50914' },
+        { id: 'p2', name: 'Ospiti', avatarColor: '#10B981' },
+      ]);
+    const createSpy = vi
+      .spyOn(KuroSyncClient.prototype, 'createProfile')
+      .mockResolvedValue({
+        ok: true,
+        profile: { id: 'p3', name: 'Salotto', avatarColor: '#10B981' },
+      });
+    const switchSpy = vi
+      .spyOn(KuroSyncClient.prototype, 'switchProfile')
+      .mockResolvedValue({
+        ok: true,
+        profileId: 'p3',
+        profile: { id: 'p3', name: 'Salotto', avatarColor: '#10B981' },
+      });
+    vi.spyOn(KuroSyncClient.prototype, 'pullDelta').mockResolvedValue({
+      serverTime: 55555,
+      deltas: {
+        favorites: [],
+        continueWatching: [],
+        watchHistory: [],
+        watchProgress: [],
+        sharedSettings: {},
+        searchHistory: [],
+      },
+      tombstones: [],
+    });
+
+    const onProfileSelected = vi.fn();
+    const { rerender } = render(
+      <ThemeProvider>
+        <SyncProfileModal
+          visible={true}
+          activeProfileId="p1"
+          onClose={() => {}}
+          onProfileSelected={onProfileSelected}
+          onProposeLogin={() => {}}
+        />
+      </ThemeProvider>
+    );
+
+    expect(await screen.findByTestId('switch-profile-p1')).toBeInTheDocument();
+    expect(listSpy).toHaveBeenCalledTimes(1);
+
+    // Parent re-renders with new inline callback identities must NOT re-fetch or reset state
+    rerender(
+      <ThemeProvider>
+        <SyncProfileModal
+          visible={true}
+          activeProfileId="p1"
+          onClose={() => {}}
+          onProfileSelected={onProfileSelected}
+          onProposeLogin={() => {}}
+        />
+      </ThemeProvider>
+    );
+    expect(listSpy).toHaveBeenCalledTimes(1);
+
+    // Open "NUOVO PROFILO" form and type a name
+    fireEvent.click(screen.getByTestId('open-new-profile-btn'));
+    const nameInput = screen.getByTestId('new-profile-name-input');
+    fireEvent.change(nameInput, { target: { value: 'Salotto' } });
+
+    // Trigger another parent re-render with fresh inline callbacks while editing
+    rerender(
+      <ThemeProvider>
+        <SyncProfileModal
+          visible={true}
+          activeProfileId="p1"
+          onClose={() => {}}
+          onProfileSelected={onProfileSelected}
+          onProposeLogin={() => {}}
+        />
+      </ThemeProvider>
+    );
+
+    // Create form and typed value must remain intact (no reset to list!)
+    expect(screen.getByTestId('new-profile-name-input')).toHaveValue('Salotto');
+    expect(listSpy).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByTestId('create-profile-submit-btn'));
+    await waitFor(() => {
+      expect(createSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'Salotto' })
+      );
+      expect(switchSpy).toHaveBeenCalledWith('p3');
+      expect(onProfileSelected).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'p3', name: 'Salotto' })
+      );
+    });
+  });
+
   it('allows direct rendering of SyncConnectModal, SyncProfileModal, and AuthorizeTvModal standalone', () => {
     renderWithProviders(
       <>

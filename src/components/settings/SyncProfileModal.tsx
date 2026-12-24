@@ -31,6 +31,12 @@ export const SyncProfileModal: React.FC<SyncProfileModalProps> = React.memo(
   }) => {
     const { theme } = useTheme();
     const dialogRef = React.useRef<HTMLDialogElement>(null);
+    const onCloseRef = React.useRef(onClose);
+    const onProposeLoginRef = React.useRef(onProposeLogin);
+    const onProfileSelectedRef = React.useRef(onProfileSelected);
+    const wasVisibleRef = React.useRef(false);
+    const requestIdRef = React.useRef(0);
+    const viewModeRef = React.useRef<'list' | 'create'>('list');
 
     const [profiles, setProfiles] = React.useState<ProfileItem[]>([]);
     const [isLoading, setIsLoading] = React.useState(false);
@@ -47,10 +53,18 @@ export const SyncProfileModal: React.FC<SyncProfileModalProps> = React.memo(
     const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
     const [isPausedPrompt, setIsPausedPrompt] = React.useState(false);
 
+    React.useLayoutEffect(() => {
+      onCloseRef.current = onClose;
+      onProposeLoginRef.current = onProposeLogin;
+      onProfileSelectedRef.current = onProfileSelected;
+      viewModeRef.current = viewMode;
+    }, [onClose, onProposeLogin, onProfileSelected, viewMode]);
+
     const primaryContrast = getContrastTextColor(theme.colors.primary);
     const isBusy = Boolean(switchingId) || isCreating;
 
     const loadProfiles = React.useCallback(async () => {
+      const requestId = ++requestIdRef.current;
       setIsLoading(true);
       setErrorMsg(null);
       setIsPausedPrompt(false);
@@ -59,46 +73,67 @@ export const SyncProfileModal: React.FC<SyncProfileModalProps> = React.memo(
         const res = await SyncManager.listProfilesWithRetries(
           2,
           (attempt, max) => {
+            if (requestIdRef.current !== requestId) return;
             setRetryFeedback(
               `CONNESSIONE A KUROSYNC... (${attempt}/${max})`
             );
           }
         );
+        if (requestIdRef.current !== requestId) return;
         if (res.ok) {
           setProfiles(res.profiles);
-        } else {
+        } else if (res.wasLoggedOut) {
+          onCloseRef.current();
+          onProposeLoginRef.current?.();
+        } else if (viewModeRef.current === 'list') {
           setErrorMsg(res.error || 'IMPOSSIBILE RECUPERARE I PROFILI');
-          if (res.wasLoggedOut) {
-            onClose();
-            onProposeLogin?.();
-          }
         }
       } catch (err: unknown) {
-        setErrorMsg(
-          err instanceof Error ? err.message : 'IMPOSSIBILE RECUPERARE I PROFILI'
-        );
+        if (requestIdRef.current !== requestId) return;
+        if (viewModeRef.current === 'list') {
+          setErrorMsg(
+            err instanceof Error ? err.message : 'IMPOSSIBILE RECUPERARE I PROFILI'
+          );
+        }
       } finally {
-        setIsLoading(false);
-        setRetryFeedback(null);
+        if (requestIdRef.current === requestId) {
+          setIsLoading(false);
+          setRetryFeedback(null);
+        }
       }
-    }, [onClose, onProposeLogin]);
+    }, []);
 
     React.useEffect(() => {
-      if (visible) {
+      if (visible && !wasVisibleRef.current) {
+        wasVisibleRef.current = true;
+        viewModeRef.current = 'list';
         setViewMode('list');
         setNewName('');
         setSelectedColor(PROFILE_AVATAR_COLORS[0]);
         setErrorMsg(null);
         setRetryFeedback(null);
         if (SyncManager.isPaused()) {
+          requestIdRef.current += 1;
+          setIsLoading(false);
           setProfiles([]);
           setIsPausedPrompt(true);
         } else {
           setIsPausedPrompt(false);
           void loadProfiles();
         }
+      } else if (!visible && wasVisibleRef.current) {
+        wasVisibleRef.current = false;
+        requestIdRef.current += 1;
+        setIsLoading(false);
+        setRetryFeedback(null);
       }
     }, [visible, loadProfiles]);
+
+    React.useEffect(() => {
+      return () => {
+        requestIdRef.current += 1;
+      };
+    }, []);
 
     React.useEffect(() => {
       const dialog = dialogRef.current;
@@ -120,7 +155,7 @@ export const SyncProfileModal: React.FC<SyncProfileModalProps> = React.memo(
     const handleSelectProfile = async (profile: ProfileItem) => {
       if (isBusy) return;
       if (profile.id === activeProfileId) {
-        onClose();
+        onCloseRef.current();
         return;
       }
 
@@ -136,13 +171,13 @@ export const SyncProfileModal: React.FC<SyncProfileModalProps> = React.memo(
           }
         );
         if (res.ok) {
-          onProfileSelected(profile);
-          onClose();
+          onProfileSelectedRef.current(profile);
+          onCloseRef.current();
         } else {
           setErrorMsg(res.error || 'CAMBIO PROFILO FALLITO');
           if (res.wasLoggedOut) {
-            onClose();
-            onProposeLogin?.();
+            onCloseRef.current();
+            onProposeLoginRef.current?.();
           }
         }
       } finally {
@@ -169,6 +204,10 @@ export const SyncProfileModal: React.FC<SyncProfileModalProps> = React.memo(
         });
         if (!createRes.ok || !createRes.profile) {
           setErrorMsg(createRes.error || 'IMPOSSIBILE CREARE IL PROFILO');
+          if (createRes.wasLoggedOut) {
+            onCloseRef.current();
+            onProposeLoginRef.current?.();
+          }
           return;
         }
         const switchRes = await SyncManager.switchProfileWithRetries(
@@ -177,11 +216,18 @@ export const SyncProfileModal: React.FC<SyncProfileModalProps> = React.memo(
           2
         );
         if (switchRes.ok) {
-          onProfileSelected(createRes.profile);
-          onClose();
+          onProfileSelectedRef.current(createRes.profile);
+          onCloseRef.current();
+        } else if (switchRes.wasLoggedOut) {
+          onCloseRef.current();
+          onProposeLoginRef.current?.();
         } else {
           setViewMode('list');
-          setProfiles((prev) => [...prev, createRes.profile!]);
+          setProfiles((prev) =>
+            prev.some((p) => p.id === createRes.profile!.id)
+              ? prev
+              : [...prev, createRes.profile!]
+          );
           setErrorMsg(switchRes.error || 'PROFILO CREATO MA CAMBIO FALLITO');
         }
       } finally {
@@ -197,10 +243,10 @@ export const SyncProfileModal: React.FC<SyncProfileModalProps> = React.memo(
         aria-label="PROFILI KUROSYNC"
         onCancel={(e) => {
           e.preventDefault();
-          if (!isBusy) onClose();
+          if (!isBusy) onCloseRef.current();
         }}
         onClick={(e) => {
-          if (e.target === dialogRef.current && !isBusy) onClose();
+          if (e.target === dialogRef.current && !isBusy) onCloseRef.current();
         }}
       >
         <div className={styles.modalHeader}>
@@ -217,7 +263,7 @@ export const SyncProfileModal: React.FC<SyncProfileModalProps> = React.memo(
           <button
             type="button"
             className={styles.iconBtn}
-            onClick={() => !isBusy && onClose()}
+            onClick={() => !isBusy && onCloseRef.current()}
             disabled={isBusy}
             aria-label="CHIUDI"
           >
@@ -246,12 +292,20 @@ export const SyncProfileModal: React.FC<SyncProfileModalProps> = React.memo(
                   maxLength={40}
                   className={styles.input}
                   value={newName}
+                  autoFocus
                   onChange={(e) => {
                     setNewName(e.target.value);
                     if (errorMsg) setErrorMsg(null);
                   }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      void handleCreateAndActivate();
+                    }
+                  }}
                   placeholder="Es. Marco, Salotto"
                   disabled={isBusy}
+                  data-testid="new-profile-name-input"
                 />
               </div>
 
@@ -268,7 +322,10 @@ export const SyncProfileModal: React.FC<SyncProfileModalProps> = React.memo(
                 <button
                   type="button"
                   className={styles.secondaryBtn}
-                  onClick={() => setViewMode('list')}
+                  onClick={() => {
+                    setErrorMsg(null);
+                    setViewMode('list');
+                  }}
                   disabled={isBusy}
                 >
                   INDIETRO
@@ -282,9 +339,10 @@ export const SyncProfileModal: React.FC<SyncProfileModalProps> = React.memo(
                   }}
                   onClick={() => void handleCreateAndActivate()}
                   disabled={isBusy}
+                  data-testid="create-profile-submit-btn"
                 >
                   <Check size={15} aria-hidden="true" />
-                  <span>CREA E ATTIVA</span>
+                  <span>{isCreating ? 'CREAZIONE...' : 'CREA E ATTIVA'}</span>
                 </button>
               </div>
             </>
@@ -292,6 +350,10 @@ export const SyncProfileModal: React.FC<SyncProfileModalProps> = React.memo(
             <>
               {isLoading && profiles.length === 0 ? (
                 <p className={styles.descText}>CARICAMENTO PROFILI...</p>
+              ) : profiles.length === 0 ? (
+                <p className={styles.descText}>
+                  NESSUN PROFILO TROVATO. PUOI CREARNE UNO NUOVO QUI SOTTO.
+                </p>
               ) : (
                 <div className={styles.profileGrid}>
                   {profiles.map((profile) => {
@@ -346,6 +408,9 @@ export const SyncProfileModal: React.FC<SyncProfileModalProps> = React.memo(
                   type="button"
                   className={styles.secondaryBtn}
                   onClick={() => {
+                    setErrorMsg(null);
+                    setRetryFeedback(null);
+                    setNewName('');
                     setSelectedColor(
                       PROFILE_AVATAR_COLORS[
                         profiles.length % PROFILE_AVATAR_COLORS.length
@@ -353,7 +418,8 @@ export const SyncProfileModal: React.FC<SyncProfileModalProps> = React.memo(
                     );
                     setViewMode('create');
                   }}
-                  disabled={isLoading || isBusy}
+                  disabled={isBusy}
+                  data-testid="open-new-profile-btn"
                 >
                   <PlusCircle size={15} aria-hidden="true" />
                   <span>NUOVO PROFILO</span>
@@ -367,7 +433,11 @@ export const SyncProfileModal: React.FC<SyncProfileModalProps> = React.memo(
                   disabled={isLoading || isBusy}
                   aria-label="AGGIORNA PROFILI"
                 >
-                  <RefreshCw size={15} aria-hidden="true" />
+                  <RefreshCw
+                    size={15}
+                    className={isLoading ? styles.spin : undefined}
+                    aria-hidden="true"
+                  />
                 </button>
               </div>
             </>

@@ -166,7 +166,15 @@ describe('Phase 9 — Hub & Spoke Settings Views & Startup Update Modal', () => 
 
     // Navigate into About spoke via Update Banner
     fireEvent.click(screen.getByTestId('settings-update-banner'));
-    expect(screen.getByText(/CHANGELOG V9\.9\.0 \(NUOVO\)/)).toBeInTheDocument();
+    const changelogHeading = screen.getByText(/CHANGELOG V9\.9\.0 \(NUOVO\)/);
+    const otaHeading = screen.getByText('AGGIORNAMENTI OTA IN-APP');
+    expect(changelogHeading).toBeInTheDocument();
+    expect(otaHeading).toBeInTheDocument();
+    // Changelog must appear before OTA Updates in DOM order
+    expect(
+      changelogHeading.compareDocumentPosition(otaHeading) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
     expect(screen.getByTestId('about-changelog-text')).toHaveTextContent('RELEASE TEST V9.9.0');
 
     // Switch back to Current Changelog tab
