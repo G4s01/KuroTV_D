@@ -223,6 +223,9 @@ export const HistoryView: React.FC = () => {
                             animeId: item.animeId,
                             episodeNumber: item.episodeNumber,
                             animeTitle: item.title,
+                            episodeDataId: item.dataId,
+                            serverId: item.serverId,
+                            thumbnail: item.thumbnail,
                           });
                         }}
                         title={`RIPRENDI EPISODIO ${item.episodeNumber}`}

@@ -1,3 +1,6 @@
+import { mixRgb, normalizeColorInput, parseColorToRgba, rgbToHex } from './colorUtils';
+import { THEME_TOKEN_META } from './customPresets';
+
 export type ThemeFamily = 'oled' | 'pikachu' | 'orchid' | 'rainbow' | 'custom';
 export type ThemeMode = 'dark' | 'light';
 
@@ -267,10 +270,37 @@ export function normalizeHexColor(input?: string | null, fallback = '#3B82F6'): 
   return fallback;
 }
 
+const TOKEN_ALPHA_MAP = new Map<keyof ThemeColors, boolean>(
+  THEME_TOKEN_META.map((meta) => [meta.key, meta.allowAlpha])
+);
+
+export function sanitizeCustomThemeColors(raw: unknown): Partial<ThemeColors> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return {};
+  }
+  const source = raw as Record<string, unknown>;
+  const result: Partial<ThemeColors> = {};
+
+  for (const [key, value] of Object.entries(source)) {
+    if (typeof value !== 'string') continue;
+    const tokenKey = key as keyof ThemeColors;
+    const allowAlpha = TOKEN_ALPHA_MAP.get(tokenKey);
+    if (allowAlpha === undefined) continue;
+
+    const parsed = parseColorToRgba(value);
+    if (!parsed) continue;
+    if (!allowAlpha && parsed.a < 1) continue;
+
+    result[tokenKey] = normalizeColorInput(value, { allowAlpha });
+  }
+
+  return result;
+}
+
 export function resolveTheme(
   family: ThemeFamily,
   mode: ThemeMode,
-  customPrimaryHex = '#3B82F6'
+  customOverridesOrPrimary: string | Partial<ThemeColors> = '#3B82F6'
 ): AppTheme {
   const base = mode === 'light' ? DEFAULT_OLED_LIGHT_COLORS : DEFAULT_OLED_DARK_COLORS;
 
@@ -286,14 +316,28 @@ export function resolveTheme(
       override = mode === 'light' ? RAINBOW_LIGHT_COLORS : RAINBOW_DARK_COLORS;
       break;
     case 'custom': {
-      const hex = normalizeHexColor(customPrimaryHex);
-      override = {
-        primary: hex,
-        primaryHover: hex,
-        accent: hex,
-        focusRing: hex,
-        borderActive: hex,
-      };
+      const defaultCustomPrimary = mode === 'light' ? '#2563EB' : '#3B82F6';
+      if (typeof customOverridesOrPrimary === 'string') {
+        const hex = normalizeHexColor(customOverridesOrPrimary, defaultCustomPrimary);
+        override = {
+          primary: hex,
+          primaryHover: hex,
+          accent: hex,
+          focusRing: hex,
+          borderActive: hex,
+        };
+      } else {
+        const sanitized = sanitizeCustomThemeColors(customOverridesOrPrimary);
+        const effectivePrimary = sanitized.primary ?? defaultCustomPrimary;
+        override = {
+          primary: effectivePrimary,
+          primaryHover: sanitized.primaryHover ?? effectivePrimary,
+          accent: sanitized.accent ?? effectivePrimary,
+          focusRing: sanitized.focusRing ?? effectivePrimary,
+          borderActive: sanitized.borderActive ?? effectivePrimary,
+          ...sanitized,
+        };
+      }
       break;
     }
     case 'oled':
@@ -327,11 +371,16 @@ export function syncThemeCssVariables(theme: AppTheme): void {
     meta.setAttribute('content', mode);
   }
 
+  const surfaceRgb = parseColorToRgba(colors.surface) ?? { r: 23, g: 23, b: 23, a: 1 };
+  const textRgb = parseColorToRgba(colors.text) ?? { r: 255, g: 255, b: 255, a: 1 };
+  const surfaceElevated = rgbToHex(mixRgb(surfaceRgb, textRgb, mode === 'dark' ? 0.08 : 0.05));
+
   const vars: Record<string, string> = {
     '--kuro-bg': colors.background,
     '--kuro-card': colors.card,
     '--kuro-surface': colors.surface,
     '--kuro-surface-subtle': colors.surfaceSubtle,
+    '--kuro-surface-elevated': surfaceElevated,
     '--kuro-border': colors.border,
     '--kuro-border-active': colors.borderActive,
     '--kuro-text': colors.text,
@@ -343,6 +392,7 @@ export function syncThemeCssVariables(theme: AppTheme): void {
     '--kuro-accent': colors.accent,
     '--kuro-focus-ring': colors.focusRing,
     '--kuro-focus-card': colors.focusCard,
+    '--kuro-focus-glow': colors.focusGlow,
     '--kuro-error': colors.error,
     '--kuro-success': colors.success,
     '--kuro-warning': colors.warning,

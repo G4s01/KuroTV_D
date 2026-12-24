@@ -1,0 +1,324 @@
+import React from 'react';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AppearanceSettingsView } from '@/components/settings/ThemeSettingsCard';
+import { AppStorage, StorageKeys } from '@/services/storage/app-storage';
+import { desktopStorageAdapter } from '@/services/storage/storage-adapter';
+import {
+  THEME_TOKEN_KEYS,
+  THEME_TOKEN_META,
+  ThemeProvider,
+  deriveAccentTokens,
+  formatRgba,
+  getContrastBadge,
+  getContrastRatio,
+  hexToHsv,
+  hexToRgb,
+  hsvToHex,
+  normalizeColorInput,
+  parseColorToRgba,
+  resolveTheme,
+  rgbToHex,
+  sanitizeCustomThemeColors,
+  syncThemeCssVariables,
+  useTheme,
+} from '@/theme';
+
+beforeEach(() => {
+  localStorage.clear();
+  desktopStorageAdapter.resetForTesting();
+  document.documentElement.removeAttribute('style');
+});
+
+describe('Color Math & WCAG Utilities', () => {
+  it('converts accurately across HEX, RGB, HSV and RGBA formats', () => {
+    expect(hexToRgb('#E50914')).toEqual({ r: 229, g: 9, b: 20 });
+    expect(rgbToHex({ r: 229, g: 9, b: 20 })).toBe('#E50914');
+    expect(hexToRgb('#0F8')).toEqual({ r: 0, g: 255, b: 136 });
+
+    const hsv = hexToHsv('#3B82F6');
+    expect(hsv.h).toBeGreaterThan(210);
+    expect(hsv.h).toBeLessThan(225);
+    const roundtrip = hsvToHex(hsv);
+    const rtRgb = hexToRgb(roundtrip)!;
+    const origRgb = hexToRgb('#3B82F6')!;
+    expect(Math.abs(rtRgb.r - origRgb.r)).toBeLessThanOrEqual(2);
+    expect(Math.abs(rtRgb.g - origRgb.g)).toBeLessThanOrEqual(2);
+    expect(Math.abs(rtRgb.b - origRgb.b)).toBeLessThanOrEqual(2);
+
+    expect(parseColorToRgba('transparent')).toEqual({ r: 0, g: 0, b: 0, a: 0 });
+    expect(parseColorToRgba('rgba(10, 20, 30, 0.5)')).toEqual({ r: 10, g: 20, b: 30, a: 0.5 });
+    expect(formatRgba({ r: 10, g: 20, b: 30, a: 0.5 })).toBe('rgba(10, 20, 30, 0.5)');
+    expect(normalizeColorInput('abc', { allowAlpha: false })).toBe('#AABBCC');
+    expect(normalizeColorInput('rgba(255, 0, 0, 0.25)', { allowAlpha: true })).toBe(
+      'rgba(255, 0, 0, 0.25)'
+    );
+    expect(normalizeColorInput('not-a-color', { fallback: '#112233' })).toBe('#112233');
+  });
+
+  it('computes accurate WCAG contrast ratios and levels', () => {
+    const maxContrast = getContrastRatio('#FFFFFF', '#000000');
+    expect(maxContrast).toBeCloseTo(21, 0);
+    expect(getContrastBadge(maxContrast).level).toBe('AAA');
+
+    const lowContrast = getContrastRatio('#333333', '#111111');
+    expect(lowContrast).toBeLessThan(3);
+    expect(getContrastBadge(lowContrast).level).toBe('BASSO');
+    expect(getContrastBadge(5.0).level).toBe('AA');
+    expect(getContrastBadge(3.4).level).toBe('AA*');
+  });
+
+  it('derives cohesive accent tokens for dark and light modes', () => {
+    const dark = deriveAccentTokens('#10B981', 'dark');
+    expect(dark.primary).toBe('#10B981');
+    expect(dark.accent).toBe('#10B981');
+    expect(dark.focusGlow).toContain('rgba(');
+    expect(dark.focusCard).toMatch(/^#[0-9A-F]{6}$/);
+
+    const light = deriveAccentTokens('#3B82F6', 'light');
+    expect(light.primary).toBe('#3B82F6');
+    expect(light.primaryHover).not.toBe(dark.primaryHover);
+  });
+});
+
+describe('Theme Core & Dual-Mode Storage', () => {
+  it('exposes all 19 ThemeColors tokens and syncs every CSS variable including focusGlow & surface-elevated', () => {
+    expect(THEME_TOKEN_META.length).toBe(19);
+    const fullCustom = {
+      background: '#0A0E17',
+      card: '#111827',
+      surface: '#161E31',
+      surfaceSubtle: '#222D45',
+      border: '#2A3550',
+      borderActive: '#7AA2F7',
+      text: '#E6ECFF',
+      textSecondary: '#A9B8DC',
+      textMuted: '#7382A6',
+      primary: '#7AA2F7',
+      primaryHover: '#96B6FF',
+      accent: '#BB9AF7',
+      focusGlow: 'rgba(122, 162, 247, 0.25)',
+      focusRing: '#7AA2F7',
+      focusCard: '#1B2640',
+      error: '#F7768E',
+      success: '#73DACA',
+      warning: '#E0AF68',
+      overlay: 'rgba(5, 8, 16, 0.85)',
+    };
+
+    const resolved = resolveTheme('custom', 'dark', fullCustom);
+    expect(resolved.colors).toEqual(fullCustom);
+
+    syncThemeCssVariables(resolved);
+    expect(document.documentElement.style.getPropertyValue('--kuro-bg')).toBe('#0A0E17');
+    expect(document.documentElement.style.getPropertyValue('--kuro-focus-glow')).toBe(
+      'rgba(122, 162, 247, 0.25)'
+    );
+    expect(document.documentElement.style.getPropertyValue('--kuro-overlay')).toBe(
+      'rgba(5, 8, 16, 0.85)'
+    );
+    expect(document.documentElement.style.getPropertyValue('--kuro-surface-elevated')).toMatch(
+      /^#[0-9A-F]{6}$/
+    );
+  });
+
+  it('sanitizes invalid keys and rejects transparency on opaque tokens', () => {
+    const cleaned = sanitizeCustomThemeColors({
+      primary: '#ff00aa',
+      background: 'rgba(0, 0, 0, 0.5)', // invalid for opaque token
+      overlay: 'rgba(0, 0, 0, 0.5)', // allowed
+      focusGlow: 'transparent', // allowed
+      unknownKey: '#FFFFFF',
+      text: 'url(evil)',
+    });
+    expect(cleaned).toEqual({
+      primary: '#FF00AA',
+      overlay: 'rgba(0, 0, 0, 0.5)',
+      focusGlow: 'transparent',
+    });
+  });
+
+  it('migrates legacy custom.primary safely and keeps dark/light custom palettes isolated', () => {
+    AppStorage.setObject(StorageKeys.CUSTOM_COLORS_CUSTOM, { primary: '#FF5500' });
+    expect(AppStorage.getCustomThemePalette('dark')).toEqual({ primary: '#FF5500' });
+    expect(AppStorage.getCustomThemePalette('light')).toEqual({});
+
+    AppStorage.setCustomThemePalette('light', { background: '#FAF6EE', primary: '#B45309' });
+    expect(AppStorage.getCustomThemePalette('dark')).toEqual({ primary: '#FF5500' });
+    expect(AppStorage.getCustomThemePalette('light')).toEqual({
+      background: '#FAF6EE',
+      primary: '#B45309',
+    });
+
+    AppStorage.resetCustomThemePalette('dark');
+    expect(AppStorage.getCustomThemePalette('dark')).toEqual({});
+    expect(AppStorage.getCustomThemePalette('light')).toEqual({
+      background: '#FAF6EE',
+      primary: '#B45309',
+    });
+  });
+
+  it('supports cloneCurrentThemeToCustom in ThemeProvider', () => {
+    const Probe: React.FC = () => {
+      const { family, theme, selectThemeFamily, cloneCurrentThemeToCustom } = useTheme();
+      return (
+        <div>
+          <span data-testid="probe">{`${family}:${theme.colors.primary}:${theme.colors.focusCard}`}</span>
+          <button type="button" onClick={() => selectThemeFamily('orchid')}>
+            ORCHID
+          </button>
+          <button type="button" onClick={cloneCurrentThemeToCustom}>
+            CLONE
+          </button>
+        </div>
+      );
+    };
+
+    render(
+      <ThemeProvider>
+        <Probe />
+      </ThemeProvider>
+    );
+
+    fireEvent.click(screen.getByText('ORCHID'));
+    expect(screen.getByTestId('probe')).toHaveTextContent('orchid:#E941FB:#1E0F3D');
+
+    fireEvent.click(screen.getByText('CLONE'));
+    expect(screen.getByTestId('probe')).toHaveTextContent('custom:#E941FB:#1E0F3D');
+    expect(AppStorage.getCustomThemePalette('dark').primary).toBe('#E941FB');
+  });
+});
+
+describe('AppearanceSettingsView & CustomThemeStudio UI', () => {
+  it('hides studio on presets, opens on CUSTOM selection, and allows editing all 19 tokens + alpha + HEX', () => {
+    render(
+      <ThemeProvider>
+        <AppearanceSettingsView onBack={vi.fn()} />
+      </ThemeProvider>
+    );
+
+    // Studio is hidden on default OLED preset
+    expect(screen.getByTestId('theme-live-preview')).toBeInTheDocument();
+    expect(screen.queryByTestId('custom-theme-studio')).not.toBeInTheDocument();
+
+    // Clone current preset directly into Custom Studio
+    fireEvent.click(screen.getByTestId('theme-clone-to-custom-btn'));
+    expect(screen.getByTestId('custom-theme-studio')).toBeInTheDocument();
+
+    // All 19 tokens must be rendered
+    for (const key of THEME_TOKEN_KEYS) {
+      expect(screen.getByTestId(`custom-token-row-${key}`)).toBeInTheDocument();
+    }
+
+    // Filter by group
+    fireEvent.click(screen.getByTestId('custom-group-semantic'));
+    expect(screen.getByTestId('custom-token-row-success')).toBeInTheDocument();
+    expect(screen.queryByTestId('custom-token-row-background')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('custom-group-all'));
+
+    // Edit primary via HEX input (compat testId)
+    const primaryInput = screen.getByTestId('theme-custom-color-input') as HTMLInputElement;
+    fireEvent.change(primaryInput, { target: { value: '#00F5D4' } });
+    expect(document.documentElement.style.getPropertyValue('--kuro-primary')).toBe('#00F5D4');
+
+    // Select background and change it -> propagates to --kuro-bg
+    fireEvent.click(screen.getByTestId('custom-token-row-background'));
+    const hexInput = screen.getByTestId('picker-hex-input') as HTMLInputElement;
+    fireEvent.change(hexInput, { target: { value: '#0B1020' } });
+    expect(document.documentElement.style.getPropertyValue('--kuro-bg')).toBe('#0B1020');
+
+    // Select overlay (alpha-enabled) and verify alpha slider is visible and updates --kuro-overlay
+    fireEvent.click(screen.getByTestId('custom-token-row-overlay'));
+    const alphaSlider = screen.getByTestId('picker-alpha-slider') as HTMLInputElement;
+    expect(alphaSlider).toBeInTheDocument();
+    fireEvent.change(alphaSlider, { target: { value: '50' } });
+    expect(document.documentElement.style.getPropertyValue('--kuro-overlay')).toContain('0.5');
+
+    // Apply Hue slider
+    const hueSlider = screen.getByTestId('picker-hue-slider') as HTMLInputElement;
+    fireEvent.change(hueSlider, { target: { value: '180' } });
+    expect(hueSlider.value).toBe('180');
+  });
+
+  it('applies presets, validates JSON import/export, resets single token & resets all via ConfirmModal', () => {
+    render(
+      <ThemeProvider>
+        <AppearanceSettingsView onBack={vi.fn()} />
+      </ThemeProvider>
+    );
+
+    fireEvent.click(screen.getByTestId('theme-palette-custom'));
+    expect(screen.getByTestId('custom-theme-studio')).toBeInTheDocument();
+
+    // Apply Tokyo Night preset
+    fireEvent.click(screen.getByTestId('custom-preset-tokyo-night'));
+    expect(document.documentElement.style.getPropertyValue('--kuro-bg')).toBe('#0A0E17');
+    expect(document.documentElement.style.getPropertyValue('--kuro-primary')).toBe('#7AA2F7');
+
+    // Reset single token (background back to #000000)
+    fireEvent.click(screen.getByTestId('custom-token-reset-background'));
+    expect(document.documentElement.style.getPropertyValue('--kuro-bg')).toBe('#000000');
+
+    // Auto-derive accents
+    fireEvent.click(screen.getByTestId('custom-auto-derive-btn'));
+    expect(AppStorage.getCustomThemePalette('dark').primaryHover).toMatch(/^#[0-9A-F]{6}$/);
+
+    // JSON Drawer: invalid JSON shows inline error
+    fireEvent.click(screen.getByTestId('custom-json-toggle-btn'));
+    const textarea = screen.getByTestId('custom-json-textarea') as HTMLTextAreaElement;
+    fireEvent.change(textarea, { target: { value: '{broken json' } });
+    fireEvent.click(screen.getByTestId('custom-json-import-btn'));
+    expect(screen.getByTestId('custom-json-error')).toBeInTheDocument();
+
+    // Valid JSON import applies colors
+    fireEvent.change(textarea, {
+      target: {
+        value: JSON.stringify({
+          mode: 'dark',
+          colors: { background: '#12081F', primary: '#F472B6' },
+        }),
+      },
+    });
+    fireEvent.click(screen.getByTestId('custom-json-import-btn'));
+    expect(screen.getByTestId('custom-json-notice')).toHaveTextContent('IMPORTATI 2 COLORI');
+    expect(document.documentElement.style.getPropertyValue('--kuro-bg')).toBe('#12081F');
+    expect(document.documentElement.style.getPropertyValue('--kuro-primary')).toBe('#F472B6');
+
+    // Reset all opens ConfirmModal (no window.confirm)
+    fireEvent.click(screen.getByTestId('custom-reset-all-btn'));
+    expect(
+      screen.getByRole('heading', { name: 'RIPRISTINA TEMA PERSONALIZZATO' })
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'RIPRISTINA' }));
+    expect(document.documentElement.style.getPropertyValue('--kuro-bg')).toBe('#000000');
+    expect(document.documentElement.style.getPropertyValue('--kuro-primary')).toBe('#3B82F6');
+  });
+
+  it('keeps custom dark and custom light palettes completely independent when toggling mode', () => {
+    render(
+      <ThemeProvider>
+        <AppearanceSettingsView onBack={vi.fn()} />
+      </ThemeProvider>
+    );
+
+    fireEvent.click(screen.getByTestId('theme-palette-custom'));
+    fireEvent.click(screen.getByTestId('custom-preset-emerald-oled'));
+    expect(document.documentElement.style.getPropertyValue('--kuro-primary')).toBe('#10B981');
+
+    // Toggle to Light mode
+    fireEvent.click(screen.getByTestId('theme-toggle-mode-btn'));
+    expect(document.documentElement.getAttribute('data-theme-mode')).toBe('light');
+    expect(document.documentElement.style.getPropertyValue('--kuro-bg')).toBe('#FFFFFF');
+
+    // Apply Light preset
+    fireEvent.click(screen.getByTestId('custom-preset-sakura-light'));
+    expect(document.documentElement.style.getPropertyValue('--kuro-bg')).toBe('#FFF7FA');
+
+    // Toggle back to Dark mode -> Emerald is still intact
+    fireEvent.click(screen.getByTestId('theme-toggle-mode-btn'));
+    expect(document.documentElement.getAttribute('data-theme-mode')).toBe('dark');
+    expect(document.documentElement.style.getPropertyValue('--kuro-primary')).toBe('#10B981');
+    expect(document.documentElement.style.getPropertyValue('--kuro-bg')).toBe('#000000');
+  });
+});

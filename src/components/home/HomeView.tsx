@@ -286,6 +286,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
             animeId: detail.id,
             episodeNumber: firstEp.number,
             animeTitle: detail.title,
+            episodeDataId: firstEp.dataId,
+            serverId: firstEp.servers?.[0]?.id,
+            thumbnail: detail.thumbnail,
+            totalEpisodes: detail.totalEpisodes,
           });
         } else {
           navigateToAnime(item.id, item.title);
@@ -311,6 +315,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
         animeId: item.animeId,
         episodeNumber: item.episodeNumber,
         animeTitle: item.title,
+        episodeDataId: item.dataId,
+        serverId: item.serverId,
+        thumbnail: item.thumbnail,
+        totalEpisodes: item.totalEpisodes,
       });
     },
     [navigate, navigateToAnime]

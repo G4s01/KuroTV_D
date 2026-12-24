@@ -228,7 +228,7 @@
   height: 34px;
   border-radius: 8px;
   border: 1px solid var(--kuro-border);
-  background: var(--kuro-background);
+  background: var(--kuro-bg);
   color: var(--kuro-text);
   font-family: var(--kuro-font-mono);
   font-size: 13px;

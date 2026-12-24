@@ -27,6 +27,10 @@ export type AppRoute =
       returnToPlayer?: {
         episodeId: string;
         episodeNumber: number;
+        episodeDataId?: string;
+        serverId?: string;
+        thumbnail?: string;
+        totalEpisodes?: number | string;
         localUri?: string;
       };
     }
@@ -36,6 +40,10 @@ export type AppRoute =
       episodeId: string;
       episodeNumber: number;
       animeTitle?: string;
+      episodeDataId?: string;
+      serverId?: string;
+      thumbnail?: string;
+      totalEpisodes?: number | string;
       localUri?: string;
     };
 

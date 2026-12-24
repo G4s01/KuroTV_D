@@ -5,6 +5,10 @@ Tutte le modifiche degne di nota a questo progetto saranno documentate in questo
 Il formato è basato su [Keep a Changelog](https://keepachangelog.com/it/1.0.0/)
 e questo progetto aderisce al [Semantic Versioning](https://semver.org/lang/it/).
 
+## [0.1.19] - 2026-12-25
+
+Theme?
+
 ## [0.1.18] - 2026-12-24
 
 Player+

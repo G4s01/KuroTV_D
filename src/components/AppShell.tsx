@@ -497,6 +497,10 @@ export const AppShell: React.FC = () => {
                         episodeId: target.episodeId,
                         episodeNumber: target.episodeNumber,
                         animeTitle: currentRoute.title,
+                        episodeDataId: target.episodeDataId,
+                        serverId: target.serverId,
+                        thumbnail: target.thumbnail,
+                        totalEpisodes: target.totalEpisodes,
                         localUri: target.localUri,
                       });
                     }
@@ -515,6 +519,9 @@ export const AppShell: React.FC = () => {
                   episodeId: episode.id,
                   episodeNumber: episode.number,
                   animeTitle: anime.title,
+                  episodeDataId: episode.dataId,
+                  thumbnail: anime.thumbnail,
+                  totalEpisodes: anime.totalEpisodes,
                 });
               }}
               onSelectAnime={(item) =>
@@ -539,6 +546,10 @@ export const AppShell: React.FC = () => {
               episodeId={currentRoute.episodeId}
               episodeNumber={currentRoute.episodeNumber}
               animeTitle={currentRoute.animeTitle}
+              episodeDataId={currentRoute.episodeDataId}
+              serverId={currentRoute.serverId}
+              thumbnail={currentRoute.thumbnail}
+              totalEpisodes={currentRoute.totalEpisodes}
               localUri={currentRoute.localUri}
               onPipModeChange={setIsPlayerPip}
             />

@@ -900,4 +900,105 @@ describe('Phase 4 — ServerBottomSheet & VideoPlayerView Desktop Integration', 
       expect.objectContaining({ number: 3 })
     );
   });
+
+  it('resolves stream immediately via episodeDataId without blocking on getAnimeDetail and defers preview <video>', async () => {
+    let resolveDetail!: (value: typeof MOCK_DETAIL) => void;
+    const pendingDetailPromise = new Promise<typeof MOCK_DETAIL>((resolve) => {
+      resolveDetail = resolve;
+    });
+    const detailSpy = vi
+      .spyOn(AnimeWorldScraper, 'getAnimeDetail')
+      .mockReturnValue(pendingDetailPromise);
+    const videoSpy = vi
+      .spyOn(AnimeWorldScraper, 'resolveEpisodeVideo')
+      .mockResolvedValue({
+        url: 'https://cdn.example.com/ep1.mp4',
+        format: 'mp4',
+        headers: {},
+        serverName: 'AnimeWorld Server',
+        serverId: '9',
+      });
+
+    const { container } = renderWithProviders(
+      <VideoPlayerView
+        animeId={MOCK_DETAIL.id}
+        episodeId="ep-1"
+        episodeNumber={1}
+        animeTitle={MOCK_DETAIL.title}
+        episodeDataId="fast-data-123"
+        serverId="9"
+        thumbnail="https://img.example.com/frieren.jpg"
+      />
+    );
+
+    // Stream resolves while getAnimeDetail is still pending
+    await waitFor(() =>
+      expect(videoSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: 'ep-1',
+          number: 1,
+          dataId: 'fast-data-123',
+        }),
+        '9'
+      )
+    );
+    await waitFor(() =>
+      expect(screen.queryByText(/CARICAMENTO STREAM/i)).not.toBeInTheDocument()
+    );
+
+    // Only the main <video> is mounted; hidden preview <video> must not compete on startup
+    expect(container.querySelectorAll('video').length).toBe(1);
+
+    // Background detail fetch finishes cleanly and unlocks episodes list
+    expect(detailSpy).toHaveBeenCalledWith(MOCK_DETAIL.id);
+    await act(async () => {
+      resolveDetail(MOCK_DETAIL);
+      await Promise.resolve();
+    });
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'LISTA EPISODI' })).toBeInTheDocument()
+    );
+  });
+
+  it('falls back to getAnimeDetail when fast-path episodeDataId fails to resolve a stream', async () => {
+    vi.spyOn(AnimeWorldScraper, 'getAnimeDetail').mockResolvedValue(MOCK_DETAIL);
+    const videoSpy = vi
+      .spyOn(AnimeWorldScraper, 'resolveEpisodeVideo')
+      .mockImplementation(async (ep) => {
+        if (ep.dataId === 'stale-data-id') return null;
+        return {
+          url: 'https://cdn.example.com/ep1-fresh.mp4',
+          format: 'mp4',
+          headers: {},
+          serverName: 'AnimeWorld Server',
+          serverId: '9',
+        };
+      });
+
+    renderWithProviders(
+      <VideoPlayerView
+        animeId={MOCK_DETAIL.id}
+        episodeId="ep-1"
+        episodeNumber={1}
+        animeTitle={MOCK_DETAIL.title}
+        episodeDataId="stale-data-id"
+        serverId="9"
+      />
+    );
+
+    await waitFor(() => expect(videoSpy).toHaveBeenCalledTimes(2));
+    expect(videoSpy).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ dataId: 'stale-data-id' }),
+      '9'
+    );
+    expect(videoSpy).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ id: 'ep-1', dataId: MOCK_DETAIL.episodes[0].dataId }),
+      '9'
+    );
+    await waitFor(() =>
+      expect(screen.queryByText(/CARICAMENTO STREAM/i)).not.toBeInTheDocument()
+    );
+  });
 });

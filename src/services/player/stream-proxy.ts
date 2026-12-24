@@ -55,10 +55,42 @@ export async function resolvePlayableLocalPath(
   return explicitLocalPath?.trim() ? explicitLocalPath.trim() : null;
 }
 
+let cachedProxyInfo: StreamProxyInfo | null = null;
+let inflightProxyInfoPromise: Promise<StreamProxyInfo | null> | null = null;
+
+function formatProxiedStreamUrlFromInfo(
+  info: StreamProxyInfo,
+  targetUrl: string,
+  referer?: string
+): string {
+  const encodedUrl = encodeURIComponent(targetUrl);
+  const encodedToken = encodeURIComponent(info.token);
+  const cleanReferer = referer?.trim() || '';
+  if (!cleanReferer) {
+    return `${info.baseUrl}/stream?url=${encodedUrl}&token=${encodedToken}`;
+  }
+  return `${info.baseUrl}/stream?url=${encodedUrl}&referer=${encodeURIComponent(cleanReferer)}&token=${encodedToken}`;
+}
+
 export async function getStreamProxyInfo(): Promise<StreamProxyInfo | null> {
   if (!isTauriRuntime()) return null;
-  const { invoke } = await import('@tauri-apps/api/core');
-  return invoke<StreamProxyInfo>('get_stream_proxy_info');
+  if (cachedProxyInfo) return cachedProxyInfo;
+  if (inflightProxyInfoPromise) return inflightProxyInfoPromise;
+
+  inflightProxyInfoPromise = (async () => {
+    try {
+      const { invoke } = await import('@tauri-apps/api/core');
+      const info = await invoke<StreamProxyInfo>('get_stream_proxy_info');
+      if (info?.baseUrl && info?.token) {
+        cachedProxyInfo = info;
+      }
+      return info;
+    } finally {
+      inflightProxyInfoPromise = null;
+    }
+  })();
+
+  return inflightProxyInfoPromise;
 }
 
 export async function buildProxiedStreamUrl(
@@ -68,6 +100,17 @@ export async function buildProxiedStreamUrl(
   if (!targetUrl) return '';
   if (!isTauriRuntime()) {
     return targetUrl;
+  }
+  const trimmedUrl = targetUrl.trim();
+  if (/^https?:\/\//i.test(trimmedUrl)) {
+    try {
+      const info = await getStreamProxyInfo();
+      if (info?.baseUrl && info?.token) {
+        return formatProxiedStreamUrlFromInfo(info, trimmedUrl, referer);
+      }
+    } catch {
+      // Fall back to direct Rust IPC below
+    }
   }
   const { invoke } = await import('@tauri-apps/api/core');
   return invoke<string>('build_proxied_stream_url', {

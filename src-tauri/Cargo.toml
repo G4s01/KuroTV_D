@@ -1,6 +1,6 @@
 [package]
 name = "kurotv-d"
-version = "0.1.18"
+version = "0.1.19"
 description = "KuroTV Desktop - Client desktop multipiattaforma per lo streaming anime"
 authors = ["G4s01"]
 edition = "2021"

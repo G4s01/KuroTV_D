@@ -14,6 +14,8 @@ export const StorageKeys = {
   CUSTOM_COLORS_OLED: 'settings.customColors.oled',
   CUSTOM_COLORS_LIGHT: 'settings.customColors.light',
   CUSTOM_COLORS_CUSTOM: 'settings.customColors.custom',
+  CUSTOM_COLORS_CUSTOM_DARK: 'settings.customColors.custom.dark',
+  CUSTOM_COLORS_CUSTOM_LIGHT: 'settings.customColors.custom.light',
   FAVORITES: 'user.favorites',
   WATCH_HISTORY: 'user.history',
   WATCH_PROGRESS_PREFIX: 'user.progress.',
@@ -28,6 +30,7 @@ export const StorageKeys = {
   PIKACHU_MODE: 'settings.pikachuMode',
   ORCHID_MODE: 'settings.orchidMode',
   RAINBOW_MODE: 'settings.rainbowMode',
+  CUSTOM_MODE: 'settings.customMode',
   CUSTOM_DOMAIN: 'settings.customDomain',
   HOME_DATA: 'cache.homeData',
   SCHEDULE_DATA: 'cache.scheduleData',
@@ -64,6 +67,7 @@ export type ThemeFamily = 'default' | 'pikachu' | 'orchid' | 'rainbow' | 'custom
 export type PikachuMode = 'dark' | 'light';
 export type OrchidMode = 'dark' | 'light';
 export type RainbowMode = 'dark' | 'light';
+export type CustomMode = 'dark' | 'light';
 export type EndingThreshold = 90 | 60 | 30 | 0;
 export type PreferredQuality = 'auto' | '1080p' | '720p' | '480p' | '360p';
 export type HistoryRetentionDays = -1 | 0 | 30 | 60 | 90 | 180;
@@ -89,6 +93,7 @@ export interface AppSettings {
   pikachuMode?: PikachuMode;
   orchidMode?: OrchidMode;
   rainbowMode?: RainbowMode;
+  customMode?: CustomMode;
   customColors?: Record<string, string>;
   endingThresholdSeconds: EndingThreshold;
   preferredQuality: PreferredQuality;
@@ -114,6 +119,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   pikachuMode: 'dark',
   orchidMode: 'dark',
   rainbowMode: 'dark',
+  customMode: 'dark',
   endingThresholdSeconds: 90,
   preferredQuality: 'auto',
   tld: 'so',
@@ -611,6 +617,10 @@ export const AppStorage = {
           ? StorageKeys.CUSTOM_COLORS_LIGHT
           : StorageKeys.CUSTOM_COLORS_OLED;
     AppStorage.remove(storageKey);
+    if (themeMode === 'custom') {
+      AppStorage.remove(StorageKeys.CUSTOM_COLORS_CUSTOM_DARK);
+      AppStorage.remove(StorageKeys.CUSTOM_COLORS_CUSTOM_LIGHT);
+    }
     if (themeMode === 'oled') {
       AppStorage.remove(StorageKeys.CUSTOM_THEME_COLORS);
       const saved = AppStorage.getObject<Partial<AppSettings>>(StorageKeys.APP_SETTINGS);
@@ -618,6 +628,54 @@ export const AppStorage = {
         delete saved.customColors;
         AppStorage.setObject(StorageKeys.APP_SETTINGS, saved);
       }
+    }
+  },
+
+  getCustomThemePalette: (mode: CustomMode): Record<string, string> => {
+    const key =
+      mode === 'light'
+        ? StorageKeys.CUSTOM_COLORS_CUSTOM_LIGHT
+        : StorageKeys.CUSTOM_COLORS_CUSTOM_DARK;
+    const direct = AppStorage.getObject<Record<string, string>>(key);
+    if (direct && typeof direct === 'object' && !Array.isArray(direct)) {
+      return direct;
+    }
+    // Backward-compatible migration fallback from legacy flat custom map (dark mode only)
+    if (mode === 'dark') {
+      const legacy = AppStorage.getObject<Record<string, string>>(StorageKeys.CUSTOM_COLORS_CUSTOM);
+      if (legacy && typeof legacy === 'object' && !Array.isArray(legacy)) {
+        return legacy;
+      }
+    }
+    return {};
+  },
+
+  setCustomThemePalette: (mode: CustomMode, colors: Record<string, string>): void => {
+    const key =
+      mode === 'light'
+        ? StorageKeys.CUSTOM_COLORS_CUSTOM_LIGHT
+        : StorageKeys.CUSTOM_COLORS_CUSTOM_DARK;
+    if (Object.keys(colors).length === 0) {
+      AppStorage.remove(key);
+      if (mode === 'dark') {
+        AppStorage.remove(StorageKeys.CUSTOM_COLORS_CUSTOM);
+      }
+      return;
+    }
+    AppStorage.setObject(key, colors);
+    if (mode === 'dark' && colors.primary) {
+      AppStorage.setObject(StorageKeys.CUSTOM_COLORS_CUSTOM, { primary: colors.primary });
+    }
+  },
+
+  resetCustomThemePalette: (mode: CustomMode): void => {
+    const key =
+      mode === 'light'
+        ? StorageKeys.CUSTOM_COLORS_CUSTOM_LIGHT
+        : StorageKeys.CUSTOM_COLORS_CUSTOM_DARK;
+    AppStorage.remove(key);
+    if (mode === 'dark') {
+      AppStorage.remove(StorageKeys.CUSTOM_COLORS_CUSTOM);
     }
   },
 

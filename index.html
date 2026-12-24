@@ -13,12 +13,19 @@
           if (family === 'pikachu') mode = localStorage.getItem('kuro.theme.pikachuMode') || mode || 'dark';
           if (family === 'orchid') mode = localStorage.getItem('kuro.theme.orchidMode') || mode || 'dark';
           if (family === 'rainbow') mode = localStorage.getItem('kuro.theme.rainbowMode') || mode || 'dark';
+          if (family === 'custom') mode = localStorage.getItem('kuro.theme.customMode') || mode || 'dark';
           var resolvedMode = mode === 'light' ? 'light' : 'dark';
           document.documentElement.setAttribute('data-theme-mode', resolvedMode);
           document.documentElement.setAttribute('data-theme-family', family);
           var meta = document.querySelector('meta[name="color-scheme"]');
           if (meta) meta.setAttribute('content', resolvedMode);
-          document.documentElement.style.backgroundColor = resolvedMode === 'light' ? '#FFFFFF' : '#000000';
+          var defaultBg = resolvedMode === 'light' ? '#FFFFFF' : '#000000';
+          var customBg = family === 'custom'
+            ? localStorage.getItem(resolvedMode === 'light' ? 'kuro.theme.customBgLight' : 'kuro.theme.customBgDark')
+            : null;
+          var safeBg = customBg && /^#[0-9A-Fa-f]{6}$/.test(customBg) ? customBg : defaultBg;
+          document.documentElement.style.backgroundColor = safeBg;
+          document.documentElement.style.setProperty('--kuro-bg', safeBg);
         } catch (e) {}
       })();
     </script>

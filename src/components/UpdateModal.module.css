@@ -71,7 +71,7 @@
   padding: 12px;
   border-radius: 8px;
   border: 1px solid var(--kuro-border, #2a2a2a);
-  background: var(--kuro-background, #000000);
+  background: var(--kuro-bg, #000000);
   color: var(--kuro-text-secondary, #d1d5db);
   font-size: 11px;
   line-height: 1.55;

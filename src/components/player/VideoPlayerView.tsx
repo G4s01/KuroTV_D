@@ -30,6 +30,7 @@ import {
 } from '@/services/player';
 import {
   animeDetailQueryOptions,
+  animeQueryKeys,
   useAniSkipTimes,
 } from '@/services/queries';
 import { AnimeWorldScraper } from '@/services/scraper';
@@ -77,6 +78,10 @@ export interface VideoPlayerViewProps {
   episodeId: string;
   episodeNumber: number;
   animeTitle?: string;
+  episodeDataId?: string;
+  serverId?: string;
+  thumbnail?: string;
+  totalEpisodes?: number | string;
   localUri?: string;
   onPipModeChange?: (isPip: boolean) => void;
 }
@@ -86,6 +91,10 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
   episodeId,
   episodeNumber,
   animeTitle = 'Anime',
+  episodeDataId,
+  serverId: propServerId,
+  thumbnail: propThumbnail,
+  totalEpisodes: propTotalEpisodes,
   localUri,
   onPipModeChange,
 }) => {
@@ -97,12 +106,14 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
   const videoRef = React.useRef<HTMLVideoElement | null>(null);
   const hlsRef = React.useRef<Hls | null>(null);
 
-  const [serverId] = React.useState(
-    () => AppStorage.getSettings().defaultServer || '9'
+  const defaultServerRef = React.useRef(
+    AppStorage.getSettings().defaultServer || '9'
   );
+  const serverId = propServerId || defaultServerRef.current;
   const [playableUrl, setPlayableUrl] = React.useState<string | null>(null);
   const [streamFormat, setStreamFormat] = React.useState<'mp4' | 'hls'>('mp4');
   const [isLoadingSource, setIsLoadingSource] = React.useState(true);
+  const [isMainMediaReady, setIsMainMediaReady] = React.useState(false);
   const [sourceError, setSourceError] = React.useState<string | null>(null);
   const [isOffline, setIsOffline] = React.useState(false);
 
@@ -150,6 +161,9 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
   const softKickAttemptedRef = React.useRef(false);
   const stallReloadAttemptsRef = React.useRef(0);
   const loadRequestIdRef = React.useRef(0);
+  const activeAnimeIdRef = React.useRef(animeId);
+  activeAnimeIdRef.current = animeId;
+  const resolvedDataIdRef = React.useRef<string | undefined>(episodeDataId || undefined);
   const autoSkippedIdsRef = React.useRef<Set<string>>(new Set());
   const autoNavigatedRef = React.useRef(false);
   const pureMalIdRef = React.useRef<number | null>(null);
@@ -266,7 +280,7 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
       const finalPos = forceComplete && safeDur > 0 ? safeDur : safePos;
       lastSavedTimeRef.current = finalPos;
 
-      const totalStr = String(animeDetail?.totalEpisodes ?? '').trim();
+      const totalStr = String(animeDetail?.totalEpisodes ?? propTotalEpisodes ?? '').trim();
       const statusStr = (animeDetail?.status || animeDetail?.state || '').toLowerCase();
       const isOngoing =
         totalStr.includes('?') ||
@@ -276,10 +290,10 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
       const syncPayload = {
         animeId,
         animeTitle: animeDetail?.title || animeTitle,
-        thumbnail: animeDetail?.thumbnail || '',
+        thumbnail: animeDetail?.thumbnail || propThumbnail || '',
         episodeId,
         episodeNumber,
-        totalEpisodes: animeDetail?.totalEpisodes,
+        totalEpisodes: animeDetail?.totalEpisodes ?? propTotalEpisodes,
         isOngoing,
         currentTime: finalPos,
         duration: safeDur,
@@ -289,7 +303,7 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
               (finalPos / safeDur >= 0.9 ||
                 (safeDur - finalPos <= (AppStorage.getEndingThreshold() || 90) && finalPos > 30)))
         ),
-        dataId: currentEpisodeObj?.dataId,
+        dataId: currentEpisodeObj?.dataId || resolvedDataIdRef.current || episodeDataId,
         serverId,
         nextEpisode: nextEpisode
           ? { id: nextEpisode.id, number: nextEpisode.number, dataId: nextEpisode.dataId }
@@ -309,7 +323,19 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
         });
       }
     },
-    [animeId, episodeId, animeDetail, animeTitle, episodeNumber, currentEpisodeObj, serverId, nextEpisode]
+    [
+      animeId,
+      episodeId,
+      animeDetail,
+      animeTitle,
+      episodeNumber,
+      episodeDataId,
+      propThumbnail,
+      propTotalEpisodes,
+      currentEpisodeObj,
+      serverId,
+      nextEpisode,
+    ]
   );
 
   const saveProgressRef = React.useRef(saveProgress);
@@ -330,9 +356,24 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
         episodeId: ep.id,
         episodeNumber: ep.number,
         animeTitle: animeDetail?.title || animeTitle,
+        episodeDataId: ep.dataId,
+        serverId,
+        thumbnail: animeDetail?.thumbnail || propThumbnail,
+        totalEpisodes: animeDetail?.totalEpisodes ?? propTotalEpisodes,
       });
     },
-    [animeId, animeDetail?.title, animeTitle, replace, saveProgress]
+    [
+      animeId,
+      animeDetail?.title,
+      animeDetail?.thumbnail,
+      animeDetail?.totalEpisodes,
+      animeTitle,
+      propThumbnail,
+      propTotalEpisodes,
+      replace,
+      saveProgress,
+      serverId,
+    ]
   );
 
   // Reset per-episode refs when route params change
@@ -345,13 +386,15 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
     lastSavedTimeRef.current = -1;
     softKickAttemptedRef.current = false;
     stallReloadAttemptsRef.current = 0;
+    resolvedDataIdRef.current = episodeDataId || undefined;
+    setIsMainMediaReady(false);
 
     const saved = AppStorage.getWatchProgress(animeId, episodeNumber);
     pendingResumePositionRef.current =
       saved && saved.currentTime > 5 && !saved.isCompleted ? saved.currentTime : 0;
     setCurrentTime(pendingResumePositionRef.current);
     currentTimeRef.current = pendingResumePositionRef.current;
-  }, [animeId, episodeId, episodeNumber]);
+  }, [animeId, episodeId, episodeNumber, episodeDataId]);
 
   const loadStream = React.useCallback(
     async (overrideResumeSec?: number) => {
@@ -362,24 +405,43 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
       }
 
       setIsLoadingSource(true);
+      setIsMainMediaReady(false);
       setSourceError(null);
       setShowManualReload(false);
       playerStatusRef.current = 'loading';
 
       try {
-        let detail = animeDetail;
-        if (!detail || detail.id !== animeId) {
-          try {
-            detail = await queryClient.fetchQuery(animeDetailQueryOptions(animeId, queryClient));
-            if (requestId !== loadRequestIdRef.current) return;
-            setAnimeDetail(detail);
-          } catch {
-            // Continue for local offline playback even if offline metadata fetch fails
-          }
-        }
-
+        // Resolve local offline file first (zero IPC when episode isn't downloaded)
         const verifiedLocal = await resolvePlayableLocalPath(animeId, episodeNumber, localUri);
         if (requestId !== loadRequestIdRef.current) return;
+
+        // Reuse already-loaded or cached anime detail synchronously; otherwise fetch in background
+        let detail: AnimeDetail | null =
+          animeDetail?.id === animeId
+            ? animeDetail
+            : queryClient.getQueryData<AnimeDetail>(animeQueryKeys.detail(animeId)) ?? null;
+        if (detail && animeDetail?.id !== animeId) {
+          setAnimeDetail(detail);
+        }
+
+        let detailPromise: Promise<AnimeDetail | null> | null = null;
+        const ensureDetailFetch = (): Promise<AnimeDetail | null> => {
+          if (detail && detail.episodes && detail.episodes.length > 0) {
+            return Promise.resolve(detail);
+          }
+          if (!detailPromise) {
+            detailPromise = queryClient
+              .fetchQuery(animeDetailQueryOptions(animeId, queryClient))
+              .then((fetched) => {
+                if (activeAnimeIdRef.current === animeId && fetched) {
+                  setAnimeDetail(fetched);
+                }
+                return fetched ?? null;
+              })
+              .catch(() => null);
+          }
+          return detailPromise;
+        };
 
         if (verifiedLocal) {
           setIsOffline(true);
@@ -389,19 +451,63 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
           setStreamFormat('mp4');
           setPlayableUrl(proxiedLocal);
           setIsLoadingSource(false);
+          // Populate episode list, synopsis and MAL ID in background without delaying local playback
+          void ensureDetailFetch();
           return;
         }
 
         setIsOffline(false);
-        const ep =
-          detail?.episodes?.find((e) => e.number === episodeNumber || e.id === episodeId) ||
-          ({
-            id: episodeId,
-            number: episodeNumber,
-          } as Episode);
 
-        const direct = await AnimeWorldScraper.resolveEpisodeVideo(ep, serverId);
-        if (requestId !== loadRequestIdRef.current) return;
+        const cachedEp = detail?.episodes?.find(
+          (e) => e.number === episodeNumber || e.id === episodeId
+        );
+        const fastDataId =
+          cachedEp?.dataId ||
+          episodeDataId ||
+          resolvedDataIdRef.current ||
+          AppStorage.getWatchProgress(animeId, episodeNumber)?.dataId ||
+          AppStorage.getContinueWatching().find(
+            (c) => c.animeId === animeId && c.episodeNumber === episodeNumber
+          )?.dataId;
+
+        // Kick off animeDetail fetch in parallel (non-blocking) for episodes list, AniSkip & metadata
+        void ensureDetailFetch();
+
+        let direct = null;
+        if (cachedEp?.dataId || fastDataId) {
+          const fastEp: Episode =
+            cachedEp?.dataId
+              ? cachedEp
+              : ({
+                  id: episodeId,
+                  number: episodeNumber,
+                  dataId: fastDataId,
+                } as Episode);
+          resolvedDataIdRef.current = fastEp.dataId;
+          direct = await AnimeWorldScraper.resolveEpisodeVideo(fastEp, serverId);
+          if (requestId !== loadRequestIdRef.current) return;
+        }
+
+        // Fallback to full detail scrape only if fast-path had no dataId or failed (e.g. stale dataId / dead server)
+        if (!direct?.url) {
+          const fetchedDetail = await ensureDetailFetch();
+          if (requestId !== loadRequestIdRef.current) return;
+          if (fetchedDetail) {
+            detail = fetchedDetail;
+          }
+          const ep =
+            detail?.episodes?.find((e) => e.number === episodeNumber || e.id === episodeId) ||
+            ({
+              id: episodeId,
+              number: episodeNumber,
+            } as Episode);
+
+          if (ep.dataId) {
+            resolvedDataIdRef.current = ep.dataId;
+          }
+          direct = await AnimeWorldScraper.resolveEpisodeVideo(ep, serverId);
+          if (requestId !== loadRequestIdRef.current) return;
+        }
 
         if (!direct?.url) {
           setPlayableUrl(null);
@@ -410,7 +516,10 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
           return;
         }
 
-        const refHeader = direct.headers?.Referer || ep.referer;
+        const matchedEp = detail?.episodes?.find(
+          (e) => e.number === episodeNumber || e.id === episodeId
+        );
+        const refHeader = direct.headers?.Referer || matchedEp?.referer;
         rawSourceRef.current = { url: direct.url, referer: refHeader };
 
         const proxied = await buildProxiedStreamUrl(direct.url, refHeader);
@@ -427,7 +536,7 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
         setIsLoadingSource(false);
       }
     },
-    [animeDetail, animeId, episodeId, episodeNumber, localUri, queryClient, serverId]
+    [animeDetail, animeId, episodeDataId, episodeId, episodeNumber, localUri, queryClient, serverId]
   );
 
   React.useEffect(() => {
@@ -722,10 +831,29 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
       returnToPlayer: {
         episodeId,
         episodeNumber,
+        episodeDataId: currentEpisodeObj?.dataId || resolvedDataIdRef.current || episodeDataId,
+        serverId,
+        thumbnail: animeDetail?.thumbnail || propThumbnail,
+        totalEpisodes: animeDetail?.totalEpisodes ?? propTotalEpisodes,
         localUri,
       },
     });
-  }, [animeId, animeDetail?.title, animeTitle, episodeId, episodeNumber, localUri, replace]);
+  }, [
+    animeId,
+    animeDetail?.title,
+    animeDetail?.thumbnail,
+    animeDetail?.totalEpisodes,
+    animeTitle,
+    currentEpisodeObj?.dataId,
+    episodeDataId,
+    episodeId,
+    episodeNumber,
+    localUri,
+    propThumbnail,
+    propTotalEpisodes,
+    replace,
+    serverId,
+  ]);
 
   const handleTogglePip = React.useCallback(async () => {
     const next = !isPipMode;
@@ -995,6 +1123,7 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
         ref={videoRef}
         className={styles.videoElement}
         playsInline
+        preload="auto"
         onLoadedMetadata={() => {
           const videoEl = videoRef.current;
           if (!videoEl) return;
@@ -1053,6 +1182,7 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
         }}
         onCanPlay={() => {
           playerStatusRef.current = 'readyToPlay';
+          setIsMainMediaReady(true);
           const next = resolveStatusChangeState({
             status: 'readyToPlay',
             hasError: false,
@@ -1331,9 +1461,12 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
             playbackSpeed={playbackSpeed}
             isFullscreen={isFullscreen}
             primaryColor={theme.colors.primary}
-            thumbnail={animeDetail?.thumbnail}
+            thumbnail={animeDetail?.thumbnail || propThumbnail}
             previewVideoUrl={
-              streamFormat === 'mp4' && !sourceError && !isLoadingSource
+              streamFormat === 'mp4' &&
+              !sourceError &&
+              !isLoadingSource &&
+              (isOffline || isMainMediaReady)
                 ? playableUrl || undefined
                 : undefined
             }
@@ -1396,10 +1529,10 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
         onClose={() => setIsInfoOpen(false)}
         animeTitle={animeDetail?.title || animeTitle}
         episodeNumber={episodeNumber}
-        totalEpisodes={animeDetail?.totalEpisodes}
+        totalEpisodes={animeDetail?.totalEpisodes ?? propTotalEpisodes}
         episodeTitle={currentEpisodeObj?.title}
         episodeDescription={currentEpisodeObj?.description}
-        animeImage={animeDetail?.thumbnail}
+        animeImage={animeDetail?.thumbnail || propThumbnail}
         description={animeDetail?.synopsis}
         genres={animeDetail?.genres}
         status={animeDetail?.status}

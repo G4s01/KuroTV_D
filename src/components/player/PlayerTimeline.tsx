@@ -404,6 +404,7 @@ export const PlayerTimeline = React.memo<PlayerTimelineProps>(function PlayerTim
 
   const [isDragging, setIsDragging] = React.useState(false);
   const [hoverInfo, setHoverInfo] = React.useState<{ time: number; ratio: number } | null>(null);
+  const [hasActivatedPreview, setHasActivatedPreview] = React.useState(false);
   const [hasDecodedFrame, setHasDecodedFrame] = React.useState(false);
   const [thumbFailed, setThumbFailed] = React.useState(false);
   const scrubBaseTimeRef = React.useRef(currentTime);
@@ -431,9 +432,9 @@ export const PlayerTimeline = React.memo<PlayerTimelineProps>(function PlayerTim
 
   const performPreviewSeek = React.useCallback(
     (rawTime: number) => {
+      if (!previewVideoUrl || duration <= 0) return;
       const video = previewVideoRef.current;
-      if (!video || !previewVideoUrl || duration <= 0) return;
-      if (video.readyState < 1) {
+      if (!video || video.readyState < 1) {
         pendingPreviewTimeRef.current = rawTime;
         return;
       }
@@ -543,6 +544,7 @@ export const PlayerTimeline = React.memo<PlayerTimelineProps>(function PlayerTim
     isPreviewSeekingRef.current = false;
     pendingPreviewTimeRef.current = null;
     lastSeekedPreviewTimeRef.current = null;
+    setHasActivatedPreview(false);
     setHasDecodedFrame(false);
 
     if (previewBufferCanvasRef.current) {
@@ -586,6 +588,7 @@ export const PlayerTimeline = React.memo<PlayerTimelineProps>(function PlayerTim
 
   const handlePointerEnter = (e: React.PointerEvent<HTMLDivElement>) => {
     if (duration <= 0) return;
+    setHasActivatedPreview(true);
     const { time, ratio } = computeAtClientX(e.clientX);
     setHoverInfo({ time, ratio });
     requestPreviewFrame(time);
@@ -593,6 +596,7 @@ export const PlayerTimeline = React.memo<PlayerTimelineProps>(function PlayerTim
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
+    setHasActivatedPreview(true);
     const { time, ratio } = computeAtClientX(e.clientX);
     scrubBaseTimeRef.current = currentTime;
     setIsDragging(true);
@@ -606,6 +610,7 @@ export const PlayerTimeline = React.memo<PlayerTimelineProps>(function PlayerTim
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (duration <= 0) return;
+    setHasActivatedPreview(true);
     const { time, ratio } = computeAtClientX(e.clientX);
     setHoverInfo({ time, ratio });
     requestPreviewFrame(time);
@@ -686,7 +691,7 @@ export const PlayerTimeline = React.memo<PlayerTimelineProps>(function PlayerTim
         }
       }}
     >
-      {previewVideoUrl && (
+      {previewVideoUrl && hasActivatedPreview && (
         <video
           ref={previewVideoRef}
           src={previewVideoUrl}
