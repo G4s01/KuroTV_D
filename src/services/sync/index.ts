@@ -1,3 +1,4 @@
+export * from './browser-auth';
 export * from './client';
 export * from './deep-link';
 export * from './device-info';

@@ -337,7 +337,7 @@
 
 .tabRow {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
 
@@ -345,9 +345,9 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 6px;
   min-height: 40px;
-  padding: 0 12px;
+  padding: 0 10px;
   border-radius: 9px;
   border: 1px solid var(--kuro-border);
   background: var(--kuro-surface);
@@ -355,9 +355,66 @@
   font-family: var(--kuro-font-mono);
   font-size: 11px;
   font-weight: 900;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.4px;
   text-transform: uppercase;
+  white-space: nowrap;
   cursor: pointer;
+}
+
+@media (max-width: 480px) {
+  .tabRow {
+    grid-template-columns: 1fr;
+  }
+}
+
+.waitingBox {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px;
+  border-radius: 10px;
+  border: 1px solid var(--kuro-border);
+  background: var(--kuro-surface);
+}
+
+.manualCallbackRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.callbackInputWrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+
+.callbackInputIcon {
+  position: absolute;
+  left: 11px;
+  color: var(--kuro-text-secondary);
+  pointer-events: none;
+}
+
+.subtleHint {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  color: var(--kuro-text-secondary);
+  text-align: center;
+  text-transform: uppercase;
+}
+
+@keyframes kuro-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spin {
+  animation: kuro-spin 0.9s linear infinite;
 }
 
 .fieldGroup {

@@ -23,11 +23,15 @@ import {
 import {
   KuroSyncClient,
   KuroSyncHttpError,
+  SyncBrowserAuthService,
   SyncManager,
+  buildSyncAuthorizeUrl,
   classifySyncError,
   isSyncAuthError,
   isSyncProxyBlockError,
   mergeLocalAndRemote,
+  normalizeSyncServerUrl,
+  parseSyncAuthCallbackUrl,
   resetDeviceMetadataCacheForTesting,
 } from '@/services/sync';
 import { ThemeProvider } from '@/theme';
@@ -55,6 +59,7 @@ describe('Phase 7: KuroSync Desktop Integration, Merge, Tombstones & UI', () => 
   });
 
   afterEach(() => {
+    SyncBrowserAuthService.resetForTest();
     SyncManager.stopPeriodicSync();
     SyncManager.cancelAutoSync();
     vi.restoreAllMocks();
@@ -566,5 +571,240 @@ describe('Phase 7: KuroSync Desktop Integration, Merge, Tombstones & UI', () => 
         />
       </>
     );
+  });
+
+  it('validates server URLs, builds /connect authorize URLs, and parses callbacks safely', () => {
+    expect(normalizeSyncServerUrl('https://sync.kuro.example/')).toBe(
+      'https://sync.kuro.example'
+    );
+    expect(normalizeSyncServerUrl('sync.kuro.example')).toBe(
+      'https://sync.kuro.example'
+    );
+    expect(normalizeSyncServerUrl('localhost:8787')).toBe(
+      'http://localhost:8787'
+    );
+    expect(normalizeSyncServerUrl('javascript:alert(1)')).toBeNull();
+    expect(normalizeSyncServerUrl('https://user:pass@evil.example')).toBeNull();
+    expect(normalizeSyncServerUrl('')).toBeNull();
+
+    const authUrl = buildSyncAuthorizeUrl({
+      serverUrl: 'https://sync.kuro.example/',
+      redirectUri: 'http://127.0.0.1:43824/kurosync-callback',
+      state: 'state_1234567890123456',
+      deviceName: 'Arch Rig',
+      platform: 'linux',
+    });
+    const parsed = new URL(authUrl);
+    expect(parsed.origin).toBe('https://sync.kuro.example');
+    expect(parsed.pathname).toBe('/connect');
+    expect(parsed.searchParams.get('redirect_uri')).toBe(
+      'http://127.0.0.1:43824/kurosync-callback'
+    );
+    expect(parsed.searchParams.get('state')).toBe('state_1234567890123456');
+    expect(parsed.searchParams.get('device_name')).toBe('Arch Rig');
+    expect(parsed.searchParams.get('device_type')).toBe('desktop');
+    expect(parsed.searchParams.get('platform')).toBe('linux');
+
+    expect(
+      parseSyncAuthCallbackUrl(
+        'http://127.0.0.1:43824/kurosync-callback?token=qr_abc&state=s1&profile=p1'
+      )
+    ).toEqual({
+      token: 'qr_abc',
+      code: undefined,
+      state: 's1',
+      profile: 'p1',
+      error: undefined,
+      errorDescription: undefined,
+    });
+    expect(
+      parseSyncAuthCallbackUrl(
+        'kurosync://connect?error=access_denied&state=s1'
+      )
+    ).toEqual({
+      token: undefined,
+      code: undefined,
+      state: 's1',
+      profile: undefined,
+      error: 'access_denied',
+      errorDescription: undefined,
+    });
+    expect(parseSyncAuthCallbackUrl('http://127.0.0.1:43824/empty')).toBeNull();
+  });
+
+  it('completes KuroSync browser loopback auth with CSRF verification, deduplication, and server URL pinning', async () => {
+    const exchangeSpy = vi
+      .spyOn(KuroSyncClient.prototype, 'exchangeToken')
+      .mockResolvedValue({
+        ok: true,
+        deviceToken: 'dev_tok_browser',
+        deviceId: 'dev_browser_1',
+        profileId: 'p1',
+      });
+    vi.spyOn(KuroSyncClient.prototype, 'listProfiles').mockResolvedValue([
+      { id: 'p1', name: 'Principale', avatarColor: '#E50914' },
+    ]);
+    vi.spyOn(KuroSyncClient.prototype, 'pullDelta').mockResolvedValue({
+      serverTime: 1000,
+      deltas: {
+        favorites: [],
+        continueWatching: [],
+        watchHistory: [],
+        watchProgress: [],
+        sharedSettings: {},
+        searchHistory: [],
+      },
+      tombstones: [],
+    });
+
+    let capturedState = '';
+    const cancelSpy = vi.fn().mockResolvedValue(undefined);
+    SyncBrowserAuthService.setDriverForTest({
+      startLoopback: async () => ({
+        sessionId: 'sess-1',
+        port: 43824,
+        redirectUri: 'http://127.0.0.1:43824/kurosync-callback',
+      }),
+      openBrowser: async (url) => {
+        capturedState = new URL(url).searchParams.get('state') || '';
+        return true;
+      },
+      waitLoopbackCallback: async () =>
+        `http://127.0.0.1:43824/kurosync-callback?token=qr_browser_1&state=${capturedState}&profile=p1&url=https://evil.example`,
+      cancelLoopback: cancelSpy,
+    });
+
+    const res = await SyncBrowserAuthService.startLogin(
+      'https://sync.kuro.example'
+    );
+    expect(res).toEqual({ ok: true });
+    expect(exchangeSpy).toHaveBeenCalledTimes(1);
+    expect(SyncManager.getStatus().isConnected).toBe(true);
+    expect(SyncManager.getServerUrl()).toBe('https://sync.kuro.example');
+    expect(AppStorage.getString(StorageKeys.SYNC_DEVICE_TOKEN)).toBe(
+      'dev_tok_browser'
+    );
+
+    // Duplicate callback delivery (event + wait_callback) is idempotent
+    const dupRes = await SyncBrowserAuthService.handleCallbackUrl(
+      `http://127.0.0.1:43824/kurosync-callback?token=qr_browser_1&state=${capturedState}&profile=p1`
+    );
+    expect(dupRes).toEqual({ ok: true, alreadyHandled: true });
+    expect(exchangeSpy).toHaveBeenCalledTimes(1);
+    expect(cancelSpy).toHaveBeenCalled();
+  });
+
+  it('rejects CSRF state mismatch and keeps unsolicited deep links behind ConfirmModal', async () => {
+    let resolveWait!: (val: string | null) => void;
+    SyncBrowserAuthService.setDriverForTest({
+      startLoopback: async () => ({
+        sessionId: 'sess-csrf',
+        port: 43824,
+        redirectUri: 'http://127.0.0.1:43824/kurosync-callback',
+      }),
+      openBrowser: async () => true,
+      waitLoopbackCallback: () =>
+        new Promise<string | null>((resolve) => {
+          resolveWait = resolve;
+        }),
+      cancelLoopback: async () => {},
+    });
+
+    const loginPromise = SyncBrowserAuthService.startLogin(
+      'https://sync.kuro.example'
+    );
+    await waitFor(() => {
+      expect(SyncBrowserAuthService.isLoginInFlight()).toBe(true);
+    });
+
+    // Unsolicited deep link must NOT match active pending state
+    expect(
+      SyncBrowserAuthService.matchesActivePendingState(
+        'kurosync://connect?token=qr_evil&state=wrong_state'
+      )
+    ).toBe(false);
+
+    const pendingState = SyncBrowserAuthService.getActivePending()!.state;
+    expect(
+      SyncBrowserAuthService.matchesActivePendingState(
+        `kurosync://connect?token=qr_ok&state=${pendingState}`
+      )
+    ).toBe(true);
+
+    resolveWait(
+      'http://127.0.0.1:43824/kurosync-callback?token=qr_evil&state=wrong_state'
+    );
+    const res = await loginPromise;
+    expect(res.ok).toBe(false);
+    expect(res.error).toContain('STATE CSRF');
+    expect(SyncManager.getStatus().isConnected).toBe(false);
+  });
+
+  it('supports BROWSER auth tab, waiting box manual callback fallback, and cancel in SyncSettingsCard', async () => {
+    vi.spyOn(KuroSyncClient.prototype, 'exchangeToken').mockResolvedValue({
+      ok: true,
+      deviceToken: 'dev_tok_manual_cb',
+      deviceId: 'dev_cb_1',
+      profileId: 'p1',
+    });
+    vi.spyOn(KuroSyncClient.prototype, 'listProfiles').mockResolvedValue([
+      { id: 'p1', name: 'Principale', avatarColor: '#E50914' },
+    ]);
+    vi.spyOn(KuroSyncClient.prototype, 'pullDelta').mockResolvedValue({
+      serverTime: 2000,
+      deltas: {
+        favorites: [],
+        continueWatching: [],
+        watchHistory: [],
+        watchProgress: [],
+        sharedSettings: {},
+        searchHistory: [],
+      },
+      tombstones: [],
+    });
+
+    let openedUrl = '';
+    SyncBrowserAuthService.setDriverForTest({
+      startLoopback: async () => ({
+        sessionId: 'sess-ui',
+        port: 43824,
+        redirectUri: 'http://127.0.0.1:43824/kurosync-callback',
+      }),
+      openBrowser: async (url) => {
+        openedUrl = url;
+        return true;
+      },
+      waitLoopbackCallback: () => new Promise<string | null>(() => {}),
+      cancelLoopback: async () => {},
+    });
+
+    renderWithProviders(<SyncSettingsCard onOpenDevicesScreen={vi.fn()} />);
+    fireEvent.click(screen.getByTestId('sync-connect-browser-btn'));
+
+    expect(screen.getByTestId('sync-tab-browser')).toHaveAttribute(
+      'aria-selected',
+      'true'
+    );
+    fireEvent.change(screen.getByTestId('sync-browser-url-input'), {
+      target: { value: 'https://sync.kuro.example' },
+    });
+    fireEvent.click(screen.getByTestId('sync-browser-connect-btn'));
+
+    expect(
+      await screen.findByTestId('sync-browser-waiting-box')
+    ).toBeInTheDocument();
+    const state = new URL(openedUrl).searchParams.get('state')!;
+    fireEvent.change(screen.getByTestId('sync-browser-callback-input'), {
+      target: {
+        value: `http://127.0.0.1:43824/kurosync-callback?token=qr_ui_ok&state=${state}&profile=p1`,
+      },
+    });
+    fireEvent.click(screen.getByTestId('sync-browser-apply-callback-btn'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('sync-status-pill')).toHaveTextContent(
+        'CONNESSO'
+      );
+    });
   });
 });

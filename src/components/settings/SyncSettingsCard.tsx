@@ -7,6 +7,7 @@ import {
   Cloud,
   CloudOff,
   ExternalLink,
+  Globe,
   KeyRound,
   LogOut,
   PauseCircle,
@@ -25,7 +26,7 @@ import {
 import { openExternalUrl } from '@/services/tauri/platform';
 import { getContrastTextColor, useTheme } from '@/theme';
 import { AuthorizeTvModal } from './AuthorizeTvModal';
-import { SyncConnectModal } from './SyncConnectModal';
+import { SyncConnectModal, type SyncConnectTab } from './SyncConnectModal';
 import { SyncProfileModal } from './SyncProfileModal';
 import styles from './sync.module.css';
 
@@ -62,7 +63,7 @@ export const SyncSettingsCard: React.FC<SyncSettingsCardProps> = React.memo(
       SyncManager.getStatus()
     );
     const [isConnectOpen, setIsConnectOpen] = React.useState(false);
-    const [connectTab, setConnectTab] = React.useState<'qr' | 'manual'>('manual');
+    const [connectTab, setConnectTab] = React.useState<SyncConnectTab>('manual');
     const [isProfileOpen, setIsProfileOpen] = React.useState(false);
     const [isTvOpen, setIsTvOpen] = React.useState(false);
     const [isDisconnectOpen, setIsDisconnectOpen] = React.useState(false);
@@ -376,6 +377,19 @@ export const SyncSettingsCard: React.FC<SyncSettingsCardProps> = React.memo(
                     backgroundColor: theme.colors.primary,
                     color: primaryContrast,
                   }}
+                  onClick={() => {
+                    setConnectTab('browser');
+                    setIsConnectOpen(true);
+                  }}
+                  data-testid="sync-connect-browser-btn"
+                >
+                  <Globe size={15} aria-hidden="true" />
+                  <span>BROWSER</span>
+                </button>
+
+                <button
+                  type="button"
+                  className={styles.secondaryBtn}
                   onClick={() => {
                     setConnectTab('qr');
                     setIsConnectOpen(true);

@@ -6,6 +6,7 @@ import {
   registerMalCoreHooks,
 } from '@/services/mal';
 import {
+  SyncBrowserAuthService,
   SyncManager,
   isMalAuthCallbackDeepLink,
   parseAnimeWorldDeepLink,
@@ -262,6 +263,10 @@ export const AppShell: React.FC = () => {
 
         const customParsed = parseCustomAppDeepLink(rawUrl);
         if (customParsed?.kind === 'sync_action') {
+          if (SyncBrowserAuthService.matchesActivePendingState(rawUrl)) {
+            void SyncBrowserAuthService.handleCallbackUrl(rawUrl);
+            return;
+          }
           setPendingSyncDeepLink(customParsed);
           return;
         }
@@ -284,6 +289,7 @@ export const AppShell: React.FC = () => {
     let unlistenSingleInstance: (() => void) | undefined;
     let unlistenDeepLink: (() => void) | undefined;
     let unlistenMalLoopback: (() => void) | undefined;
+    let unlistenSyncLoopback: (() => void) | undefined;
 
     if (isTauriRuntime()) {
       void (async () => {
@@ -309,6 +315,17 @@ export const AppShell: React.FC = () => {
             unlistenMal();
           } else {
             unlistenMalLoopback = unlistenMal;
+          }
+
+          const unlistenSync = await listen<string>('kuro://sync-oauth-callback', (e) => {
+            if (!cancelled && typeof e.payload === 'string' && e.payload.trim()) {
+              void SyncBrowserAuthService.handleCallbackUrl(e.payload);
+            }
+          });
+          if (cancelled) {
+            unlistenSync();
+          } else {
+            unlistenSyncLoopback = unlistenSync;
           }
         } catch {
           // Non-Tauri or event unavailable
@@ -342,6 +359,7 @@ export const AppShell: React.FC = () => {
       unlistenSingleInstance?.();
       unlistenDeepLink?.();
       unlistenMalLoopback?.();
+      unlistenSyncLoopback?.();
     };
   }, [processDeepLinkUrls]);
 

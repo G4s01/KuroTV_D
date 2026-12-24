@@ -15,8 +15,80 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 pub const DEFAULT_MAL_LOOPBACK_PORT: u16 = 43821;
+pub const DEFAULT_SYNC_LOOPBACK_PORT: u16 = 43824;
 const DEFAULT_WAIT_TIMEOUT_MS: u64 = 180_000;
-const FALLBACK_PORTS: [u16; 3] = [DEFAULT_MAL_LOOPBACK_PORT, 43822, 43823];
+const MAL_FALLBACK_PORTS: [u16; 3] = [DEFAULT_MAL_LOOPBACK_PORT, 43822, 43823];
+const SYNC_FALLBACK_PORTS: [u16; 3] = [DEFAULT_SYNC_LOOPBACK_PORT, 43825, 43826];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LoopbackProvider {
+    Mal,
+    KuroSync,
+}
+
+impl LoopbackProvider {
+    fn callback_path(self) -> &'static str {
+        match self {
+            Self::Mal => "/mal-callback",
+            Self::KuroSync => "/kurosync-callback",
+        }
+    }
+
+    fn event_name(self) -> &'static str {
+        match self {
+            Self::Mal => "kuro://mal-oauth-callback",
+            Self::KuroSync => "kuro://sync-oauth-callback",
+        }
+    }
+
+    fn page_title(self) -> &'static str {
+        match self {
+            Self::Mal => "KuroTV Desktop — MyAnimeList",
+            Self::KuroSync => "KuroTV Desktop — KuroSync",
+        }
+    }
+
+    fn badge_label(self) -> &'static str {
+        match self {
+            Self::Mal => "KUROTV DESKTOP • MYANIMELIST",
+            Self::KuroSync => "KUROTV DESKTOP • KUROSYNC",
+        }
+    }
+
+    fn fallback_ports(self) -> &'static [u16; 3] {
+        match self {
+            Self::Mal => &MAL_FALLBACK_PORTS,
+            Self::KuroSync => &SYNC_FALLBACK_PORTS,
+        }
+    }
+
+    fn missing_payload_message(self) -> &'static str {
+        match self {
+            Self::Mal => {
+                "NESSUN CODICE DI AUTORIZZAZIONE PRESENTE. TORNA IN KUROTV DESKTOP E RIPROVA IL LOGIN."
+            }
+            Self::KuroSync => {
+                "NESSUN TOKEN DI AUTORIZZAZIONE PRESENTE. TORNA IN KUROTV DESKTOP E RIPROVA IL COLLEGAMENTO."
+            }
+        }
+    }
+
+    fn accepts_params(self, params: &HashMap<String, String>) -> bool {
+        match self {
+            Self::Mal => {
+                params.contains_key("code")
+                    || params.contains_key("error")
+                    || params.contains_key("state")
+            }
+            Self::KuroSync => {
+                params.contains_key("token")
+                    || params.contains_key("code")
+                    || params.contains_key("error")
+                    || params.contains_key("state")
+            }
+        }
+    }
+}
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -39,6 +111,7 @@ pub struct OAuthLoopbackState {
 
 #[derive(Clone)]
 struct LoopbackRouterState {
+    provider: LoopbackProvider,
     session_id: String,
     port: u16,
     cancel: CancellationToken,
@@ -61,7 +134,12 @@ fn escape_html(input: &str) -> String {
     out
 }
 
-fn render_oled_callback_page(is_error: bool, title: &str, subtitle: &str) -> impl IntoResponse {
+fn render_oled_callback_page(
+    provider: LoopbackProvider,
+    is_error: bool,
+    title: &str,
+    subtitle: &str,
+) -> impl IntoResponse {
     let accent = if is_error { "#EF4444" } else { "#10B981" };
     let html = format!(
         r#"<!doctype html>
@@ -69,7 +147,7 @@ fn render_oled_callback_page(is_error: bool, title: &str, subtitle: &str) -> imp
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>KuroTV Desktop — MyAnimeList</title>
+  <title>{}</title>
   <style>
     :root {{ color-scheme: dark; }}
     * {{ box-sizing: border-box; }}
@@ -121,12 +199,14 @@ fn render_oled_callback_page(is_error: bool, title: &str, subtitle: &str) -> imp
 </head>
 <body>
   <main class="card">
-    <div class="badge">KUROTV DESKTOP • MYANIMELIST</div>
+    <div class="badge">{}</div>
     <h1>{}</h1>
     <p>{}</p>
   </main>
 </body>
 </html>"#,
+        escape_html(provider.page_title()),
+        escape_html(provider.badge_label()),
         escape_html(title),
         escape_html(subtitle)
     );
@@ -141,19 +221,17 @@ fn render_oled_callback_page(is_error: bool, title: &str, subtitle: &str) -> imp
     (StatusCode::OK, headers, html)
 }
 
-async fn handle_mal_callback(
+async fn handle_oauth_callback(
     AxumState(state): AxumState<LoopbackRouterState>,
     RawQuery(raw_query): RawQuery,
     Query(params): Query<HashMap<String, String>>,
 ) -> impl IntoResponse {
-    let has_oauth_payload =
-        params.contains_key("code") || params.contains_key("error") || params.contains_key("state");
-
-    if !has_oauth_payload {
+    if !state.provider.accepts_params(&params) {
         return render_oled_callback_page(
+            state.provider,
             true,
             "CALLBACK INCOMPLETO",
-            "NESSUN CODICE DI AUTORIZZAZIONE PRESENTE. TORNA IN KUROTV DESKTOP E RIPROVA IL LOGIN.",
+            state.provider.missing_payload_message(),
         )
         .into_response();
     }
@@ -165,8 +243,10 @@ async fn handle_mal_callback(
         .unwrap_or_default();
 
     let full_callback_url = format!(
-        "http://127.0.0.1:{}/mal-callback{}",
-        state.port, query_suffix
+        "http://127.0.0.1:{}{}{}",
+        state.port,
+        state.provider.callback_path(),
+        query_suffix
     );
 
     if let Some(tx) = state.callback_tx.lock().await.take() {
@@ -174,7 +254,7 @@ async fn handle_mal_callback(
     }
 
     if let Some(ref app) = state.app_handle {
-        let _ = app.emit("kuro://mal-oauth-callback", full_callback_url);
+        let _ = app.emit(state.provider.event_name(), full_callback_url);
         if let Some(window) = app.get_webview_window("main") {
             let _ = window.unminimize();
             let _ = window.set_focus();
@@ -192,12 +272,18 @@ async fn handle_mal_callback(
             .get("error_description")
             .map(|s| s.to_uppercase())
             .unwrap_or_else(|| format!("AUTORIZZAZIONE RIFIUTATA ({}).", err_code.to_uppercase()));
-        return render_oled_callback_page(true, "AUTORIZZAZIONE NON COMPLETATA", &desc)
-            .into_response();
+        return render_oled_callback_page(
+            state.provider,
+            true,
+            "AUTORIZZAZIONE NON COMPLETATA",
+            &desc,
+        )
+        .into_response();
     }
 
     let _session_id = &state.session_id;
     render_oled_callback_page(
+        state.provider,
         false,
         "ACCESSO AUTORIZZATO!",
         "PUOI CHIUDERE QUESTA SCHEDA E TORNARE IN KUROTV DESKTOP.",
@@ -205,7 +291,10 @@ async fn handle_mal_callback(
     .into_response()
 }
 
-async fn bind_loopback_listener(preferred_port: Option<u16>) -> Result<TcpListener, String> {
+async fn bind_loopback_listener(
+    provider: LoopbackProvider,
+    preferred_port: Option<u16>,
+) -> Result<TcpListener, String> {
     if let Some(port) = preferred_port {
         if port == 0 {
             return TcpListener::bind("127.0.0.1:0")
@@ -216,8 +305,8 @@ async fn bind_loopback_listener(preferred_port: Option<u16>) -> Result<TcpListen
             return Ok(listener);
         }
     } else {
-        for candidate in FALLBACK_PORTS {
-            if let Ok(listener) = TcpListener::bind(("127.0.0.1", candidate)).await {
+        for candidate in provider.fallback_ports() {
+            if let Ok(listener) = TcpListener::bind(("127.0.0.1", *candidate)).await {
                 return Ok(listener);
             }
         }
@@ -231,6 +320,7 @@ async fn bind_loopback_listener(preferred_port: Option<u16>) -> Result<TcpListen
 impl OAuthLoopbackState {
     pub async fn start_server(
         &self,
+        provider: LoopbackProvider,
         preferred_port: Option<u16>,
         app_handle: Option<AppHandle>,
     ) -> Result<OAuthLoopbackStartResult, String> {
@@ -239,18 +329,19 @@ impl OAuthLoopbackState {
             prev.cancel.cancel();
         }
 
-        let listener = bind_loopback_listener(preferred_port).await?;
+        let listener = bind_loopback_listener(provider, preferred_port).await?;
         let port = listener
             .local_addr()
             .map_err(|e| format!("Impossibile leggere porta loopback: {e}"))?
             .port();
 
         let session_id = Uuid::new_v4().to_string();
-        let redirect_uri = format!("http://127.0.0.1:{port}/mal-callback");
+        let redirect_uri = format!("http://127.0.0.1:{port}{}", provider.callback_path());
         let cancel = CancellationToken::new();
         let (tx, rx) = oneshot::channel::<String>();
 
         let router_state = LoopbackRouterState {
+            provider,
             session_id: session_id.clone(),
             port,
             cancel: cancel.clone(),
@@ -259,7 +350,7 @@ impl OAuthLoopbackState {
         };
 
         let app = Router::new()
-            .route("/mal-callback", get(handle_mal_callback))
+            .route(provider.callback_path(), get(handle_oauth_callback))
             .route(
                 "/favicon.ico",
                 get(|| async { (StatusCode::NO_CONTENT, "") }),
@@ -341,7 +432,9 @@ pub async fn mal_oauth_start_loopback(
     state: State<'_, OAuthLoopbackState>,
     preferred_port: Option<u16>,
 ) -> Result<OAuthLoopbackStartResult, String> {
-    state.start_server(preferred_port, Some(app)).await
+    state
+        .start_server(LoopbackProvider::Mal, preferred_port, Some(app))
+        .await
 }
 
 #[tauri::command]
@@ -362,6 +455,35 @@ pub async fn mal_oauth_cancel_loopback(
     Ok(())
 }
 
+#[tauri::command]
+pub async fn sync_oauth_start_loopback(
+    app: AppHandle,
+    state: State<'_, OAuthLoopbackState>,
+    preferred_port: Option<u16>,
+) -> Result<OAuthLoopbackStartResult, String> {
+    state
+        .start_server(LoopbackProvider::KuroSync, preferred_port, Some(app))
+        .await
+}
+
+#[tauri::command]
+pub async fn sync_oauth_wait_callback(
+    state: State<'_, OAuthLoopbackState>,
+    session_id: String,
+    timeout_ms: Option<u64>,
+) -> Result<Option<String>, String> {
+    state.wait_callback(&session_id, timeout_ms).await
+}
+
+#[tauri::command]
+pub async fn sync_oauth_cancel_loopback(
+    state: State<'_, OAuthLoopbackState>,
+    session_id: Option<String>,
+) -> Result<(), String> {
+    state.cancel_session(session_id.as_deref()).await;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -370,7 +492,7 @@ mod tests {
     async fn loopback_captures_mal_callback_ignores_favicon_and_escapes_html() {
         let state = OAuthLoopbackState::default();
         let started = state
-            .start_server(Some(0), None)
+            .start_server(LoopbackProvider::Mal, Some(0), None)
             .await
             .expect("should bind ephemeral loopback port");
         assert!(started.redirect_uri.ends_with("/mal-callback"));
@@ -401,7 +523,7 @@ mod tests {
         assert_eq!(res.status(), StatusCode::OK);
         let body = res.text().await.expect("html body");
         assert!(body.contains("ACCESSO AUTORIZZATO!"));
-        assert!(body.contains("KUROTV DESKTOP"));
+        assert!(body.contains("KUROTV DESKTOP • MYANIMELIST"));
 
         let received = wait_task
             .await
@@ -420,9 +542,57 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn loopback_captures_kurosync_callback_and_branding() {
+        let state = OAuthLoopbackState::default();
+        let started = state
+            .start_server(LoopbackProvider::KuroSync, Some(0), None)
+            .await
+            .expect("should bind ephemeral kurosync loopback port");
+        assert!(started.redirect_uri.ends_with("/kurosync-callback"));
+        assert!(started.port > 0);
+
+        let wait_state = state.clone();
+        let wait_session = started.session_id.clone();
+        let wait_task =
+            tokio::spawn(async move { wait_state.wait_callback(&wait_session, Some(5000)).await });
+
+        let client = reqwest::Client::new();
+        let res = client
+            .get(format!(
+                "http://127.0.0.1:{}/kurosync-callback?token=qr_abc123&state=csrf_sync_xyz&profile=prof_1",
+                started.port
+            ))
+            .send()
+            .await
+            .expect("kurosync callback request should succeed");
+        assert_eq!(res.status(), StatusCode::OK);
+        let body = res.text().await.expect("html body");
+        assert!(body.contains("ACCESSO AUTORIZZATO!"));
+        assert!(body.contains("KUROTV DESKTOP • KUROSYNC"));
+
+        let received = wait_task
+            .await
+            .expect("join wait task")
+            .expect("wait result");
+        assert_eq!(
+            received.as_deref(),
+            Some(
+                format!(
+                    "http://127.0.0.1:{}/kurosync-callback?token=qr_abc123&state=csrf_sync_xyz&profile=prof_1",
+                    started.port
+                )
+                .as_str()
+            )
+        );
+    }
+
+    #[tokio::test]
     async fn loopback_cancel_and_error_escaping_work_cleanly() {
         let state = OAuthLoopbackState::default();
-        let started = state.start_server(Some(0), None).await.expect("bind");
+        let started = state
+            .start_server(LoopbackProvider::Mal, Some(0), None)
+            .await
+            .expect("bind");
 
         let client = reqwest::Client::new();
         let res = client
@@ -438,7 +608,10 @@ mod tests {
         assert!(!body.contains("<script>"));
         assert!(body.contains("&lt;SCRIPT&gt;"));
 
-        let second = state.start_server(Some(0), None).await.expect("bind second");
+        let second = state
+            .start_server(LoopbackProvider::KuroSync, Some(0), None)
+            .await
+            .expect("bind second");
         state.cancel_session(Some(&second.session_id)).await;
         let waited = state
             .wait_callback(&second.session_id, Some(1500))

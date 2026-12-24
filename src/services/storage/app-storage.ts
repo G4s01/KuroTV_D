@@ -46,6 +46,7 @@ export const StorageKeys = {
   SYNC_IS_PAUSED: 'sync.is_paused',
   SYNC_KNOWN_TOMBSTONES: 'sync.known_tombstones',
   SYNC_SERVER_SUPPORTS_MAL_AUTH: 'sync.server_supports_mal_auth',
+  SYNC_OAUTH_PENDING: 'sync.oauth_pending',
   MAL_CLIENT_ID: 'mal.clientId',
   MAL_AUTH_SESSION: 'mal.authSession',
   MAL_OAUTH_PENDING: 'mal.oauthPending',

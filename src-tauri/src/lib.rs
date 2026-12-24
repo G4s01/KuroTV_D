@@ -648,6 +648,9 @@ pub fn run() {
             oauth_loopback::mal_oauth_start_loopback,
             oauth_loopback::mal_oauth_wait_callback,
             oauth_loopback::mal_oauth_cancel_loopback,
+            oauth_loopback::sync_oauth_start_loopback,
+            oauth_loopback::sync_oauth_wait_callback,
+            oauth_loopback::sync_oauth_cancel_loopback,
         ])
         .run(tauri::generate_context!())
         .expect("error while running KuroTV_D Tauri application");

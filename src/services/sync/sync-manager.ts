@@ -967,6 +967,7 @@ class SyncManagerClass {
     if (!cleanUrl) {
       return { ok: false, message: 'URL del server KuroSync non specificato' };
     }
+    const previousToken = this.client.getDeviceToken();
     this.persistServerUrl(cleanUrl);
     this.client.setDeviceToken(token.trim());
     const deviceMeta = getDeviceMetadata();
@@ -1010,6 +1011,8 @@ class SyncManagerClass {
           (details.status === 404 && isExplicitQr);
 
         if (isExpiredOrConsumed) {
+          this.client.setDeviceToken(previousToken);
+          this.ensureClientConfigured();
           this.isSyncing = false;
           this.lastError =
             'Il codice QR è scaduto o è già stato utilizzato. Generane uno nuovo dalla console Web.';
@@ -1022,6 +1025,8 @@ class SyncManagerClass {
         }
 
         if (isExplicitQr) {
+          this.client.setDeviceToken(previousToken);
+          this.ensureClientConfigured();
           this.isSyncing = false;
           this.lastError = details.message || 'Scambio token QR fallito';
           this.notify();

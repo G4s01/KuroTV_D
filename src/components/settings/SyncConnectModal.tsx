@@ -4,17 +4,22 @@ import {
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
+  ClipboardPaste,
   CloudUpload,
+  ExternalLink,
   Eye,
   EyeOff,
+  Globe,
   ImageUp,
   KeyRound,
+  Loader2,
   PlusCircle,
   QrCode,
   X,
 } from 'lucide-react';
 import { AppStorage, StorageKeys } from '@/services/storage/app-storage';
 import {
+  SyncBrowserAuthService,
   SyncManager,
   decodeQrFromImageFile,
   type ProfileItem,
@@ -23,9 +28,11 @@ import { getContrastTextColor, useTheme } from '@/theme';
 import { PROFILE_AVATAR_COLORS, ProfileColorPicker } from './ProfileColorPicker';
 import styles from './sync.module.css';
 
+export type SyncConnectTab = 'browser' | 'qr' | 'manual';
+
 export interface SyncConnectModalProps {
   visible: boolean;
-  initialTab?: 'qr' | 'manual';
+  initialTab?: SyncConnectTab;
   onClose: () => void;
   onSuccess?: () => void;
 }
@@ -36,13 +43,13 @@ export const SyncConnectModal: React.FC<SyncConnectModalProps> = React.memo(
     const dialogRef = React.useRef<HTMLDialogElement>(null);
     const fileInputRef = React.useRef<HTMLInputElement>(null);
 
-    const [activeTab, setActiveTab] = React.useState<'qr' | 'manual'>(initialTab);
+    const [activeTab, setActiveTab] = React.useState<SyncConnectTab>(initialTab);
     const [step, setStep] = React.useState<'credentials' | 'select_profile'>(
       'credentials'
     );
     const [connectionSource, setConnectionSource] = React.useState<
       'qr' | 'manual'
-    >(initialTab);
+    >(initialTab === 'qr' ? 'qr' : 'manual');
 
     const [serverUrl, setServerUrl] = React.useState(
       () =>
@@ -53,7 +60,9 @@ export const SyncConnectModal: React.FC<SyncConnectModalProps> = React.memo(
     const [password, setPassword] = React.useState('');
     const [showPassword, setShowPassword] = React.useState(false);
     const [qrLinkOrToken, setQrLinkOrToken] = React.useState('');
+    const [manualCallbackUrl, setManualCallbackUrl] = React.useState('');
     const [isDraggingQr, setIsDraggingQr] = React.useState(false);
+    const [isWaitingBrowser, setIsWaitingBrowser] = React.useState(false);
 
     const [qrSessionData, setQrSessionData] = React.useState<{
       serverUrl: string;
@@ -79,7 +88,7 @@ export const SyncConnectModal: React.FC<SyncConnectModalProps> = React.memo(
     React.useEffect(() => {
       if (visible) {
         setActiveTab(initialTab);
-        setConnectionSource(initialTab);
+        setConnectionSource(initialTab === 'qr' ? 'qr' : 'manual');
         setStep('credentials');
         setAvailableProfiles([]);
         setIsCreatingProfile(false);
@@ -87,6 +96,8 @@ export const SyncConnectModal: React.FC<SyncConnectModalProps> = React.memo(
         setNewProfileColor(PROFILE_AVATAR_COLORS[0]);
         setPassword('');
         setQrLinkOrToken('');
+        setManualCallbackUrl('');
+        setIsWaitingBrowser(false);
         setShowPassword(false);
         setErrorMsg(null);
         setQrSessionData(null);
@@ -117,8 +128,65 @@ export const SyncConnectModal: React.FC<SyncConnectModalProps> = React.memo(
 
     const handleClose = () => {
       if (isLoading) return;
+      if (isWaitingBrowser) {
+        setIsWaitingBrowser(false);
+        void SyncBrowserAuthService.cancelLogin();
+      }
       setErrorMsg(null);
       onClose();
+    };
+
+    const handleStartBrowserLogin = async () => {
+      if (isWaitingBrowser || isLoading) return;
+      const url = serverUrl.trim();
+      if (!url) {
+        setErrorMsg("INSERISCI L'URL DELLA TUA ISTANZA KUROTV_S");
+        return;
+      }
+
+      setIsWaitingBrowser(true);
+      setManualCallbackUrl('');
+      setErrorMsg(null);
+      try {
+        const res = await SyncBrowserAuthService.startLogin(url);
+        if (res.ok) {
+          onSuccess?.();
+          onClose();
+        } else if (!res.cancelled) {
+          setErrorMsg(res.error || 'AUTENTICAZIONE BROWSER FALLITA');
+        }
+      } catch (err: unknown) {
+        setErrorMsg(
+          err instanceof Error
+            ? err.message.toUpperCase()
+            : 'ERRORE DURANTE IL LOGIN BROWSER'
+        );
+      } finally {
+        setIsWaitingBrowser(false);
+      }
+    };
+
+    const handleCancelBrowserLogin = async () => {
+      await SyncBrowserAuthService.cancelLogin();
+      setIsWaitingBrowser(false);
+    };
+
+    const handleManualCallbackSubmit = async () => {
+      const rawUrl = manualCallbackUrl.trim();
+      if (!rawUrl) {
+        setErrorMsg("INCOLLA L'URL DI RITORNO DEL BROWSER");
+        return;
+      }
+      setErrorMsg(null);
+      const res = await SyncBrowserAuthService.handleCallbackUrl(rawUrl);
+      if (res.ok) {
+        setManualCallbackUrl('');
+        setIsWaitingBrowser(false);
+        onSuccess?.();
+        onClose();
+      } else if (!res.cancelled) {
+        setErrorMsg(res.error || 'URL DI RITORNO NON VALIDO');
+      }
     };
 
     const handleProcessQrText = async (rawData: string) => {
@@ -338,6 +406,30 @@ export const SyncConnectModal: React.FC<SyncConnectModalProps> = React.memo(
                 <button
                   type="button"
                   role="tab"
+                  aria-selected={activeTab === 'browser'}
+                  className={styles.tabBtn}
+                  style={
+                    activeTab === 'browser'
+                      ? {
+                          borderColor: theme.colors.primary,
+                          color: theme.colors.primary,
+                          backgroundColor: `${theme.colors.primary}18`,
+                        }
+                      : undefined
+                  }
+                  onClick={() => {
+                    if (isWaitingBrowser) void handleCancelBrowserLogin();
+                    setActiveTab('browser');
+                    setErrorMsg(null);
+                  }}
+                  data-testid="sync-tab-browser"
+                >
+                  <Globe size={14} aria-hidden="true" />
+                  <span>BROWSER</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
                   aria-selected={activeTab === 'manual'}
                   className={styles.tabBtn}
                   style={
@@ -350,12 +442,14 @@ export const SyncConnectModal: React.FC<SyncConnectModalProps> = React.memo(
                       : undefined
                   }
                   onClick={() => {
+                    if (isWaitingBrowser) void handleCancelBrowserLogin();
                     setActiveTab('manual');
                     setErrorMsg(null);
                   }}
+                  data-testid="sync-tab-manual"
                 >
-                  <KeyRound size={15} aria-hidden="true" />
-                  <span>URL + PASSWORD</span>
+                  <KeyRound size={14} aria-hidden="true" />
+                  <span>PASSWORD</span>
                 </button>
                 <button
                   type="button"
@@ -372,16 +466,142 @@ export const SyncConnectModal: React.FC<SyncConnectModalProps> = React.memo(
                       : undefined
                   }
                   onClick={() => {
+                    if (isWaitingBrowser) void handleCancelBrowserLogin();
                     setActiveTab('qr');
                     setErrorMsg(null);
                   }}
+                  data-testid="sync-tab-qr"
                 >
-                  <QrCode size={15} aria-hidden="true" />
+                  <QrCode size={14} aria-hidden="true" />
                   <span>QR / LINK</span>
                 </button>
               </div>
 
-              {activeTab === 'manual' ? (
+              {activeTab === 'browser' ? (
+                <>
+                  <p className={styles.descText}>
+                    APRE UNA SCHEDA DEL BROWSER SULLA TUA ISTANZA KUROTV_S PER
+                    ACCEDERE, SCEGLIERE IL PROFILO E AUTORIZZARE QUESTO
+                    COMPUTER.
+                  </p>
+
+                  <div className={styles.fieldGroup}>
+                    <label
+                      className={styles.fieldLabel}
+                      htmlFor="sync-connect-browser-url"
+                    >
+                      URL ISTANZA KUROTV_S
+                    </label>
+                    <input
+                      id="sync-connect-browser-url"
+                      type="url"
+                      className={styles.input}
+                      value={serverUrl}
+                      onChange={(e) => {
+                        setServerUrl(e.target.value);
+                        if (errorMsg) setErrorMsg(null);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') void handleStartBrowserLogin();
+                      }}
+                      placeholder="https://tuo-kurotv-s.workers.dev"
+                      disabled={isWaitingBrowser || isLoading}
+                      data-testid="sync-browser-url-input"
+                    />
+                  </div>
+
+                  {isWaitingBrowser && (
+                    <div
+                      className={styles.waitingBox}
+                      data-testid="sync-browser-waiting-box"
+                    >
+                      <span className={styles.fieldLabel}>
+                        ATTESA CONFERMA NEL BROWSER • OPPURE INCOLLA URL DI
+                        RITORNO
+                      </span>
+                      <div className={styles.manualCallbackRow}>
+                        <div className={styles.callbackInputWrap}>
+                          <ClipboardPaste
+                            size={15}
+                            className={styles.callbackInputIcon}
+                            aria-hidden="true"
+                          />
+                          <input
+                            type="text"
+                            className={styles.input}
+                            style={{ paddingLeft: '36px' }}
+                            value={manualCallbackUrl}
+                            onChange={(e) => {
+                              setManualCallbackUrl(e.target.value);
+                              if (errorMsg) setErrorMsg(null);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                void handleManualCallbackSubmit();
+                              }
+                            }}
+                            placeholder="http://127.0.0.1:43824/kurosync-callback?token=..."
+                            autoCapitalize="none"
+                            autoCorrect="off"
+                            spellCheck={false}
+                            data-testid="sync-browser-callback-input"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          className={styles.secondaryBtn}
+                          style={{ flex: 'none' }}
+                          onClick={() => void handleManualCallbackSubmit()}
+                          data-testid="sync-browser-apply-callback-btn"
+                        >
+                          <span>APPLICA</span>
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        className={styles.secondaryBtn}
+                        style={{ flex: 'none', width: '100%' }}
+                        onClick={() => void handleCancelBrowserLogin()}
+                        data-testid="sync-browser-cancel-btn"
+                      >
+                        <span>ANNULLA ATTESA</span>
+                      </button>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    className={styles.primaryBtn}
+                    style={{
+                      backgroundColor: theme.colors.primary,
+                      color: primaryContrast,
+                    }}
+                    onClick={() => void handleStartBrowserLogin()}
+                    disabled={isWaitingBrowser || isLoading}
+                    data-testid="sync-browser-connect-btn"
+                  >
+                    {isWaitingBrowser ? (
+                      <>
+                        <Loader2
+                          size={15}
+                          className={styles.spin}
+                          aria-hidden="true"
+                        />
+                        <span>ATTESA AUTORIZZAZIONE...</span>
+                      </>
+                    ) : (
+                      <>
+                        <ExternalLink size={15} aria-hidden="true" />
+                        <span>APRI BROWSER E AUTORIZZA</span>
+                      </>
+                    )}
+                  </button>
+
+                  <span className={styles.subtleHint}>
+                    RICHIEDE KUROTV_S CON ROUTE /CONNECT • ZERO POLLING D1
+                  </span>
+                </>
+              ) : activeTab === 'manual' ? (
                 <>
                   <div className={styles.fieldGroup}>
                     <label
