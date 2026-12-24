@@ -4,25 +4,19 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import {
   ArrowLeft,
   Check,
-  Download,
-  Heart,
   RefreshCw,
-  Server,
-  Share2,
 } from 'lucide-react';
 import {
   BatchBottomSheet,
   type EpisodeBatch,
 } from '@/components/BatchBottomSheet';
 import { EpisodeItem } from '@/components/EpisodeItem';
-import { ServerBottomSheet } from '@/components/ServerBottomSheet';
 import { AnimeDetailScreenSkeleton } from '@/components/skeleton';
 import { useResponsiveLayout } from '@/hooks';
 import { DownloadService, type DownloadStatus } from '@/services/downloads';
 import { animeDetailQueryOptions } from '@/services/queries';
 import { AppStorage } from '@/services/storage';
 import { buildAnimeShareUrl } from '@/services/sync/deep-link';
-import { useTheme } from '@/theme';
 import type { AnimeDetail, AnimeItem, Episode } from '@/types';
 import { AnimeControlsBar } from './AnimeControlsBar';
 import {
@@ -81,7 +75,6 @@ export const AnimeDetailView: React.FC<AnimeDetailViewProps> = ({
   onSelectAnime: _onSelectAnime,
   onSelectGenre: _onSelectGenre,
 }) => {
-  const { theme } = useTheme();
   const queryClient = useQueryClient();
   const layout = useResponsiveLayout();
   const scrollAreaRef = React.useRef<HTMLDivElement>(null);
@@ -99,13 +92,12 @@ export const AnimeDetailView: React.FC<AnimeDetailViewProps> = ({
   const [isFavorite, setIsFavorite] = React.useState(() =>
     AppStorage.isFavorite(animeId)
   );
-  const [selectedServerId, setSelectedServerId] = React.useState(
+  const [selectedServerId] = React.useState(
     () => AppStorage.getSettings().defaultServer || '9'
   );
   const [viewMode, setViewMode] = React.useState<'grid' | 'list'>('grid');
   const [selectedBatchId, setSelectedBatchId] = React.useState<string>('');
   const [batchSheetOpen, setBatchSheetOpen] = React.useState(false);
-  const [serverSheetOpen, setServerSheetOpen] = React.useState(false);
   const [downloadOptionsOpen, setDownloadOptionsOpen] = React.useState(false);
   const [shareCopied, setShareCopied] = React.useState(false);
   const [, setDownloadTick] = React.useState(0);
@@ -293,11 +285,6 @@ export const AnimeDetailView: React.FC<AnimeDetailViewProps> = ({
     }
   };
 
-  const handleSelectServer = (serverId: string) => {
-    setSelectedServerId(serverId);
-    AppStorage.saveSettings({ defaultServer: serverId });
-  };
-
   const externalDownloadAdapter = getAnimeDetailDownloadAdapter();
   const downloadAdapter = React.useMemo(
     () =>
@@ -412,6 +399,11 @@ export const AnimeDetailView: React.FC<AnimeDetailViewProps> = ({
         viewMode={viewMode}
         onOpenBatches={() => setBatchSheetOpen(true)}
         onChangeViewMode={setViewMode}
+        onDownloadSeries={
+          downloadAdapter?.onOpenSeriesDownload && activeEpisodes.length > 0
+            ? () => downloadAdapter.onOpenSeriesDownload?.(anime)
+            : undefined
+        }
       />
 
       {displayedEpisodes.length === 0 ? (
@@ -600,67 +592,6 @@ export const AnimeDetailView: React.FC<AnimeDetailViewProps> = ({
             </span>
           )}
         </div>
-
-        <div className={styles.topActions}>
-          {malSlotRenderer && malSlotRenderer({ anime })}
-
-          {servers.length > 0 && (
-            <button
-              type="button"
-              className={styles.actionPill}
-              onClick={() => setServerSheetOpen(true)}
-              data-testid="anime-server-btn"
-            >
-              <Server size={14} aria-hidden="true" />
-              <span>{activeServer?.name?.toUpperCase() || 'SERVER 9'}</span>
-            </button>
-          )}
-
-          {downloadAdapter?.onOpenSeriesDownload && activeEpisodes.length > 0 && (
-            <button
-              type="button"
-              className={styles.actionPill}
-              onClick={() => downloadAdapter.onOpenSeriesDownload?.(anime)}
-              data-testid="anime-series-download-btn"
-            >
-              <Download size={14} aria-hidden="true" />
-              <span>SCARICA</span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            className={styles.actionPill}
-            style={
-              isFavorite
-                ? {
-                    borderColor: theme.colors.primary,
-                    color: theme.colors.primary,
-                  }
-                : undefined
-            }
-            onClick={handleToggleFavorite}
-            aria-pressed={isFavorite}
-            data-testid="anime-favorite-btn"
-          >
-            <Heart
-              size={14}
-              fill={isFavorite ? theme.colors.primary : 'none'}
-              aria-hidden="true"
-            />
-            <span>{isFavorite ? 'NEI PREFERITI' : 'PREFERITI'}</span>
-          </button>
-
-          <button
-            type="button"
-            className={styles.actionPill}
-            onClick={() => void handleShare()}
-            data-testid="anime-share-btn"
-          >
-            <Share2 size={14} aria-hidden="true" />
-            <span>CONDIVIDI</span>
-          </button>
-        </div>
       </div>
 
       <div
@@ -682,11 +613,16 @@ export const AnimeDetailView: React.FC<AnimeDetailViewProps> = ({
                 playLabel={playLabel}
                 hasEpisodes={activeEpisodes.length > 0}
                 hasStartedWatching={Boolean(playTarget?.hasStartedWatching)}
+                isFavorite={isFavorite}
+                shareCopied={shareCopied}
+                onToggleFavorite={handleToggleFavorite}
+                onShare={() => void handleShare()}
                 onPlayPrimary={handlePrimaryPlay}
                 onRestartPlayback={
                   activeEpisodes.length > 0 ? handleRestartPlayback : undefined
                 }
               />
+              {malSlotRenderer && malSlotRenderer({ anime })}
               <AnimeInfoTable anime={anime} />
             </aside>
 
@@ -707,12 +643,17 @@ export const AnimeDetailView: React.FC<AnimeDetailViewProps> = ({
               playLabel={playLabel}
               hasEpisodes={activeEpisodes.length > 0}
               hasStartedWatching={Boolean(playTarget?.hasStartedWatching)}
+              isFavorite={isFavorite}
+              shareCopied={shareCopied}
+              onToggleFavorite={handleToggleFavorite}
+              onShare={() => void handleShare()}
               onPlayPrimary={handlePrimaryPlay}
               onRestartPlayback={
                 activeEpisodes.length > 0 ? handleRestartPlayback : undefined
               }
             />
             <AnimeSynopsis synopsis={anime.synopsis || anime.description} />
+            {malSlotRenderer && malSlotRenderer({ anime })}
             <AnimeInfoTable anime={anime} />
             {renderEpisodesSection()}
           </div>
@@ -725,15 +666,6 @@ export const AnimeDetailView: React.FC<AnimeDetailViewProps> = ({
         batches={batches}
         currentBatchId={activeBatch?.id || ''}
         onSelectBatch={(batch) => setSelectedBatchId(batch.id)}
-      />
-
-      <ServerBottomSheet
-        isVisible={serverSheetOpen}
-        onClose={() => setServerSheetOpen(false)}
-        servers={servers.map((srv) => ({ id: srv.id, name: srv.name }))}
-        currentServerId={activeServer?.id || selectedServerId}
-        onSelectServer={handleSelectServer}
-        showServerSelection
       />
 
       <DownloadOptionsSheet

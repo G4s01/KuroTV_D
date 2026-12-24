@@ -6,6 +6,7 @@ import {
   AnimeDetailView,
   AppShell,
   findEpisodeByDeepLinkToken,
+  registerAnimeDetailMalSlot,
   resolveAnimePlayTarget,
 } from '@/components';
 import { RouterProvider } from '@/router';
@@ -275,68 +276,98 @@ describe('Phase 5: Anime Detail Master-Detail, Episodes & Deep Links', () => {
       makeDetail(12)
     );
     const windowOpenSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
+    registerAnimeDetailMalSlot(() => (
+      <div data-testid="mal-status-pill">MAL: IN CORSO</div>
+    ));
 
-    renderWithProviders(
-      <AnimeDetailView
-        animeId="solo-leveling"
-        onBack={vi.fn()}
-        onPlayEpisode={vi.fn()}
-        onSelectAnime={vi.fn()}
-      />
-    );
+    try {
+      renderWithProviders(
+        <AnimeDetailView
+          animeId="solo-leveling"
+          onBack={vi.fn()}
+          onPlayEpisode={vi.fn()}
+          onSelectAnime={vi.fn()}
+        />
+      );
 
-    await waitFor(() => {
-      expect(screen.getByTestId('anime-detail-screen')).toBeInTheDocument();
-    });
+      await waitFor(() => {
+        expect(screen.getByTestId('anime-detail-screen')).toBeInTheDocument();
+      });
 
-    // Related and similar sections removed
-    expect(screen.queryByText('CORRELATI')).not.toBeInTheDocument();
-    expect(screen.queryByText('ANIME SIMILI')).not.toBeInTheDocument();
-    expect(screen.queryByText('Solo Leveling S2')).not.toBeInTheDocument();
-    expect(screen.queryByText('Tower of God')).not.toBeInTheDocument();
+      // Related and similar sections removed
+      expect(screen.queryByText('CORRELATI')).not.toBeInTheDocument();
+      expect(screen.queryByText('ANIME SIMILI')).not.toBeInTheDocument();
+      expect(screen.queryByText('Solo Leveling S2')).not.toBeInTheDocument();
+      expect(screen.queryByText('Tower of God')).not.toBeInTheDocument();
 
-    // Genres live inside the info table replacing TIPO
-    const infoTable = screen.getByTestId('anime-info-table');
-    expect(infoTable).toHaveTextContent('GENERI');
-    expect(infoTable).toHaveTextContent('AZIONE, FANTASY');
-    expect(infoTable).not.toHaveTextContent('TIPO');
-    expect(screen.queryByRole('heading', { name: 'GENERI' })).not.toBeInTheDocument();
+      // Genres live inside the info table replacing TIPO
+      const infoTable = screen.getByTestId('anime-info-table');
+      expect(infoTable).toHaveTextContent('GENERI');
+      expect(infoTable).toHaveTextContent('AZIONE, FANTASY');
+      expect(infoTable).not.toHaveTextContent('TIPO');
+      expect(screen.queryByRole('heading', { name: 'GENERI' })).not.toBeInTheDocument();
 
-    // Split panes exist in master-detail mode
-    const masterPane = screen.getByTestId('anime-master-pane');
-    const detailPane = screen.getByTestId('anime-detail-pane');
-    expect(masterPane).toContainElement(infoTable);
-    expect(detailPane).toContainElement(screen.getByText('PUNTATE (12)'));
+      // Split panes exist in master-detail mode
+      const masterPane = screen.getByTestId('anime-master-pane');
+      const detailPane = screen.getByTestId('anime-detail-pane');
+      expect(masterPane).toContainElement(infoTable);
+      expect(detailPane).toContainElement(screen.getByText('PUNTATE (12)'));
 
-    // External links sit directly below the Play row, not inside the info table
-    const playRow = screen.getByTestId('anime-play-primary').parentElement;
-    const linksRow = screen.getByTestId('anime-external-links-row');
-    expect(playRow?.nextElementSibling).toBe(linksRow);
-    expect(infoTable).not.toContainElement(linksRow);
+      // MAL status slot sits in master pane directly below header card and above info table
+      const malSlot = screen.getByTestId('mal-status-pill');
+      expect(masterPane).toContainElement(malSlot);
+      expect(malSlot.nextElementSibling).toBe(infoTable);
+      expect(malSlot.previousElementSibling).toContainElement(
+        screen.getByTestId('anime-external-links-row')
+      );
 
-    // Clicking external links opens their URLs
-    fireEvent.click(screen.getByTestId('anime-link-trailer'));
-    fireEvent.click(screen.getByTestId('anime-link-mal'));
-    fireEvent.click(screen.getByTestId('anime-link-anilist'));
+      // Favorite & share icon buttons live inside the header cover card
+      const headerCard = malSlot.previousElementSibling;
+      expect(headerCard).toContainElement(screen.getByTestId('anime-favorite-btn'));
+      expect(headerCard).toContainElement(screen.getByTestId('anime-share-btn'));
 
-    expect(windowOpenSpy).toHaveBeenCalledWith(
-      'https://www.youtube.com/watch?v=example',
-      '_blank',
-      'noopener,noreferrer'
-    );
-    expect(windowOpenSpy).toHaveBeenCalledWith(
-      'https://myanimelist.net/anime/52299',
-      '_blank',
-      'noopener,noreferrer'
-    );
-    expect(windowOpenSpy).toHaveBeenCalledWith(
-      'https://anilist.co/anime/151807',
-      '_blank',
-      'noopener,noreferrer'
-    );
+      // SCARICA button lives inside the episodes card header
+      const episodesHeading = screen.getByText('PUNTATE (12)');
+      const controlsBar = episodesHeading.parentElement;
+      expect(controlsBar).toContainElement(
+        screen.getByTestId('anime-series-download-btn')
+      );
+
+      // Server selector removed from detail view
+      expect(screen.queryByTestId('anime-server-btn')).not.toBeInTheDocument();
+
+      // External links sit directly below the Play row, not inside the info table
+      const playRow = screen.getByTestId('anime-play-primary').parentElement;
+      const linksRow = screen.getByTestId('anime-external-links-row');
+      expect(playRow?.nextElementSibling).toBe(linksRow);
+      expect(infoTable).not.toContainElement(linksRow);
+
+      // Clicking external links opens their URLs
+      fireEvent.click(screen.getByTestId('anime-link-trailer'));
+      fireEvent.click(screen.getByTestId('anime-link-mal'));
+      fireEvent.click(screen.getByTestId('anime-link-anilist'));
+
+      expect(windowOpenSpy).toHaveBeenCalledWith(
+        'https://www.youtube.com/watch?v=example',
+        '_blank',
+        'noopener,noreferrer'
+      );
+      expect(windowOpenSpy).toHaveBeenCalledWith(
+        'https://myanimelist.net/anime/52299',
+        '_blank',
+        'noopener,noreferrer'
+      );
+      expect(windowOpenSpy).toHaveBeenCalledWith(
+        'https://anilist.co/anime/151807',
+        '_blank',
+        'noopener,noreferrer'
+      );
+    } finally {
+      registerAnimeDetailMalSlot(null);
+    }
   });
 
-  it('supports favorites, clipboard share, server switch, list view and large (>500) batch slicing', async () => {
+  it('supports favorites, clipboard share, list view and large (>500) batch slicing', async () => {
     const detail = makeDetail(520);
     vi.spyOn(AnimeWorldScraper, 'getAnimeDetail').mockResolvedValue(detail);
     const writeTextMock = vi.fn().mockResolvedValue(undefined);
@@ -360,13 +391,17 @@ describe('Phase 5: Anime Detail Master-Detail, Episodes & Deep Links', () => {
       expect(screen.getByText('PUNTATE (520)')).toBeInTheDocument();
     });
 
-    // Favorite toggle
+    // Server selector removed from detail screen
+    expect(screen.queryByTestId('anime-server-btn')).not.toBeInTheDocument();
+
+    // Favorite toggle (icon-only corner button)
     const favBtn = screen.getByTestId('anime-favorite-btn');
     fireEvent.click(favBtn);
     expect(AppStorage.isFavorite('solo-leveling')).toBe(true);
-    expect(favBtn).toHaveTextContent('NEI PREFERITI');
+    expect(favBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(favBtn).toHaveAttribute('aria-label', 'RIMUOVI DAI PREFERITI');
 
-    // Share link
+    // Share link (icon-only corner button)
     fireEvent.click(screen.getByTestId('anime-share-btn'));
     await waitFor(() => {
       expect(writeTextMock).toHaveBeenCalledWith(
@@ -391,12 +426,6 @@ describe('Phase 5: Anime Detail Master-Detail, Episodes & Deep Links', () => {
       expect.objectContaining({ number: 52 }),
       0
     );
-
-    // Server switcher persists defaultServer
-    fireEvent.click(screen.getByTestId('anime-server-btn'));
-    const streamTape = await screen.findByText(/streamtape/i);
-    fireEvent.click(streamTape);
-    expect(AppStorage.getSettings().defaultServer).toBe('4');
   });
 
   it('routes AnimeWorld deep links into AnimeDetailView and protects kurosync:// links with ConfirmModal', async () => {

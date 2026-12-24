@@ -1,5 +1,14 @@
 import React from 'react';
-import { Maximize2, Play, RotateCcw, Star, X } from 'lucide-react';
+import {
+  Check,
+  Heart,
+  Maximize2,
+  Play,
+  RotateCcw,
+  Share2,
+  Star,
+  X,
+} from 'lucide-react';
 import anilistIcon from '@/assets/icons/anilist.svg';
 import myanimelistIcon from '@/assets/icons/myanimelist.svg';
 import youtubeIcon from '@/assets/icons/youtube.svg';
@@ -14,6 +23,10 @@ export interface AnimeHeaderBackdropProps {
   playLabel: string;
   hasEpisodes: boolean;
   hasStartedWatching: boolean;
+  isFavorite?: boolean;
+  shareCopied?: boolean;
+  onToggleFavorite?: () => void;
+  onShare?: () => void;
   onPlayPrimary: () => void;
   onRestartPlayback?: () => void;
 }
@@ -24,6 +37,10 @@ export const AnimeHeaderBackdrop: React.FC<AnimeHeaderBackdropProps> = ({
   playLabel,
   hasEpisodes,
   hasStartedWatching,
+  isFavorite = false,
+  shareCopied = false,
+  onToggleFavorite,
+  onShare,
   onPlayPrimary,
   onRestartPlayback,
 }) => {
@@ -68,6 +85,57 @@ export const AnimeHeaderBackdrop: React.FC<AnimeHeaderBackdropProps> = ({
             style={{ backgroundImage: `url(${backdropSrc})` }}
             aria-hidden="true"
           />
+        )}
+
+        {onToggleFavorite && (
+          <button
+            type="button"
+            className={`${styles.cornerActionBtn} ${styles.cornerActionLeft}`}
+            style={
+              isFavorite
+                ? {
+                    borderColor: theme.colors.primary,
+                    color: theme.colors.primary,
+                  }
+                : undefined
+            }
+            onClick={onToggleFavorite}
+            aria-pressed={isFavorite}
+            aria-label={isFavorite ? 'RIMUOVI DAI PREFERITI' : 'AGGIUNGI AI PREFERITI'}
+            title={isFavorite ? 'RIMUOVI DAI PREFERITI' : 'AGGIUNGI AI PREFERITI'}
+            data-testid="anime-favorite-btn"
+          >
+            <Heart
+              size={16}
+              fill={isFavorite ? theme.colors.primary : 'none'}
+              aria-hidden="true"
+            />
+          </button>
+        )}
+
+        {onShare && (
+          <button
+            type="button"
+            className={`${styles.cornerActionBtn} ${styles.cornerActionRight}`}
+            style={
+              shareCopied
+                ? {
+                    borderColor: '#34d399',
+                    color: '#34d399',
+                  }
+                : undefined
+            }
+            onClick={onShare}
+            aria-label={shareCopied ? 'LINK COPIATO' : 'CONDIVIDI'}
+            title={shareCopied ? 'LINK COPIATO' : 'CONDIVIDI'}
+            data-testid="anime-share-btn"
+          >
+            {shareCopied ? (
+              <Check size={16} aria-hidden="true" />
+            ) : (
+              <Share2 size={16} aria-hidden="true" />
+            )}
+          </button>
         )}
 
         <div

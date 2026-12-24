@@ -1,7 +1,6 @@
 import React from 'react';
 import {
   ArrowLeft,
-  CloudDownload,
   RefreshCw,
   Search,
   SlidersHorizontal,
@@ -16,7 +15,6 @@ export interface HomeAppBarProps {
   searchQuery: string;
   externalSyncToken: number;
   activeFilterCount: number;
-  activeDownloadsCount: number;
   isRefreshing: boolean;
   searchInputRef?: React.RefObject<HTMLInputElement | null>;
   onSearchFocus: () => void;
@@ -25,7 +23,6 @@ export interface HomeAppBarProps {
   onCloseSearch: () => void;
   onOpenFilters: () => void;
   onRefresh: () => void;
-  onOpenDownloads: () => void;
 }
 
 export const HomeAppBar = React.memo(function HomeAppBar({
@@ -33,7 +30,6 @@ export const HomeAppBar = React.memo(function HomeAppBar({
   searchQuery,
   externalSyncToken,
   activeFilterCount,
-  activeDownloadsCount,
   isRefreshing,
   searchInputRef,
   onSearchFocus,
@@ -42,7 +38,6 @@ export const HomeAppBar = React.memo(function HomeAppBar({
   onCloseSearch,
   onOpenFilters,
   onRefresh,
-  onOpenDownloads,
 }: HomeAppBarProps) {
   const { theme } = useTheme();
   const primaryContrast = getContrastTextColor(theme.colors.primary);
@@ -162,43 +157,20 @@ export const HomeAppBar = React.memo(function HomeAppBar({
         </button>
 
         {!isSearchActive && (
-          <>
-            <button
-              type="button"
-              className={styles.actionIconBtn}
-              onClick={onOpenDownloads}
-              title="SCARICATI"
-              aria-label="SCARICATI"
-            >
-              <CloudDownload size={17} aria-hidden="true" />
-              {activeDownloadsCount > 0 && (
-                <span
-                  className={styles.badgeCount}
-                  style={{
-                    background: theme.colors.primary,
-                    color: primaryContrast,
-                  }}
-                >
-                  {activeDownloadsCount}
-                </span>
-              )}
-            </button>
-
-            <button
-              type="button"
-              className={styles.actionIconBtn}
-              onClick={onRefresh}
-              disabled={isRefreshing}
-              title="AGGIORNA CATALOGO"
-              aria-label="AGGIORNA CATALOGO"
-            >
-              <RefreshCw
-                size={16}
-                className={isRefreshing ? styles.refreshSpin : undefined}
-                aria-hidden="true"
-              />
-            </button>
-          </>
+          <button
+            type="button"
+            className={styles.actionIconBtn}
+            onClick={onRefresh}
+            disabled={isRefreshing}
+            title="AGGIORNA CATALOGO"
+            aria-label="AGGIORNA CATALOGO"
+          >
+            <RefreshCw
+              size={16}
+              className={isRefreshing ? styles.refreshSpin : undefined}
+              aria-hidden="true"
+            />
+          </button>
         )}
       </div>
     </header>

@@ -81,9 +81,11 @@ describe('Phase 1 — Core UI Primitives', () => {
   it('renders TabletNavigationRail in expected order and respects dynamic History visibility', () => {
     const onSelectTab = vi.fn();
     const onExplorePress = vi.fn();
+    const onDownloadsPress = vi.fn();
     const { rerender } = render(
       <TabletNavigationRail
         activeTab="home"
+        activeDownloadsCount={2}
         isHistoryEnabled={true}
         syncStatus={{ isConnected: true, profileName: 'Kuro' }}
         isMalConnected={true}
@@ -92,6 +94,7 @@ describe('Phase 1 — Core UI Primitives', () => {
         onProfilePress={vi.fn()}
         onExplorePress={onExplorePress}
         onMalPress={vi.fn()}
+        onDownloadsPress={onDownloadsPress}
       />
     );
 
@@ -106,6 +109,7 @@ describe('Phase 1 — Core UI Primitives', () => {
       'APRI LISTE MYANIMELIST (CONNESSO)',
       'PREFERITI',
       'CRONOLOGIA',
+      'SCARICATI (2 IN CORSO)',
       'IMPOSTAZIONI - AGGIORNAMENTO DISPONIBILE',
     ]);
 
@@ -114,6 +118,9 @@ describe('Phase 1 — Core UI Primitives', () => {
 
     fireEvent.click(screen.getByLabelText('PREFERITI'));
     expect(onSelectTab).toHaveBeenCalledWith('favorites');
+
+    fireEvent.click(screen.getByLabelText('SCARICATI (2 IN CORSO)'));
+    expect(onDownloadsPress).toHaveBeenCalledTimes(1);
 
     rerender(
       <TabletNavigationRail
@@ -125,10 +132,20 @@ describe('Phase 1 — Core UI Primitives', () => {
         onProfilePress={vi.fn()}
         onExplorePress={onExplorePress}
         onMalPress={vi.fn()}
+        onDownloadsPress={onDownloadsPress}
       />
     );
 
     expect(screen.queryByLabelText('CRONOLOGIA')).not.toBeInTheDocument();
+    const rerenderedNavButtons = screen.getByLabelText('SEZIONI PRINCIPALI').querySelectorAll('button');
+    expect(Array.from(rerenderedNavButtons).map((b) => b.getAttribute('aria-label'))).toEqual([
+      'HOME',
+      'PALINSESTO SETTIMANALE',
+      'APRI MYANIMELIST',
+      'PREFERITI',
+      'SCARICATI',
+      'IMPOSTAZIONI',
+    ]);
   });
 
   it('supports ConfirmModal open, confirm, and cancel via native <dialog>', () => {

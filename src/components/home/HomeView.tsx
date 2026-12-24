@@ -6,7 +6,6 @@ import { FilterBottomSheet, type FilterState } from '@/components/FilterBottomSh
 import { HomeScreenSkeleton } from '@/components/skeleton';
 import { useResponsiveLayout } from '@/hooks';
 import { useRouter } from '@/router';
-import { DownloadService } from '@/services/downloads';
 import {
   animeDetailQueryOptions,
   animeQueryKeys,
@@ -73,15 +72,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [isFilterSheetVisible, setIsFilterSheetVisible] = React.useState(false);
   const [searchHistoryList, setSearchHistoryList] = React.useState<SearchHistoryItem[]>([]);
   const [isClearAllSearchConfirmOpen, setIsClearAllSearchConfirmOpen] = React.useState(false);
-  const [activeDownloadsCount, setActiveDownloadsCount] = React.useState(() =>
-    DownloadService.getActiveDownloadsCount()
-  );
-
-  React.useEffect(() => {
-    return DownloadService.addListListener(() => {
-      setActiveDownloadsCount(DownloadService.getActiveDownloadsCount());
-    });
-  }, []);
 
   const isSearchHistoryActive = AppStorage.isSearchHistoryEnabled();
 
@@ -366,7 +356,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
         searchQuery={searchQuery}
         externalSyncToken={syncInputToken}
         activeFilterCount={activeFilterCount}
-        activeDownloadsCount={activeDownloadsCount}
         isRefreshing={isRefetching}
         searchInputRef={searchInputRef}
         onSearchFocus={() => setIsSearchActive(true)}
@@ -391,7 +380,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
           setIsFilterSheetVisible(true);
         }}
         onRefresh={handleRefresh}
-        onOpenDownloads={() => navigate({ name: 'downloads' })}
       />
 
       {isSearchActive ? (

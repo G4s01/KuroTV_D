@@ -1,5 +1,6 @@
 import React from 'react';
 import { useRouter } from '@/router';
+import { DownloadService } from '@/services/downloads';
 import {
   MalAuthService,
   MalSyncService,
@@ -71,6 +72,9 @@ export const AppShell: React.FC = () => {
   const [isMalConnected, setIsMalConnected] = React.useState(() =>
     MalAuthService.isConnected()
   );
+  const [activeDownloadsCount, setActiveDownloadsCount] = React.useState(() =>
+    DownloadService.getActiveDownloadsCount()
+  );
   const [deepLinkTvCode, setDeepLinkTvCode] = React.useState<string | null>(
     null
   );
@@ -96,6 +100,9 @@ export const AppShell: React.FC = () => {
     const unsubMal = MalAuthService.addAuthListener((malStatus) => {
       setIsMalConnected(malStatus.isConnected);
     });
+    const unsubDownloads = DownloadService.addListListener(() => {
+      setActiveDownloadsCount(DownloadService.getActiveDownloadsCount());
+    });
     if (MalAuthService.isConnected()) {
       void MalSyncService.flushPendingUpdates().catch(() => {});
     }
@@ -103,6 +110,7 @@ export const AppShell: React.FC = () => {
       active = false;
       unsubSync();
       unsubMal();
+      unsubDownloads();
     };
   }, []);
 
@@ -383,6 +391,8 @@ export const AppShell: React.FC = () => {
           activeTab={activeTab}
           isExploreActive={currentRoute.name === 'explore'}
           isMalActive={currentRoute.name === 'mal'}
+          isDownloadsActive={currentRoute.name === 'downloads'}
+          activeDownloadsCount={activeDownloadsCount}
           isHistoryEnabled={isHistoryEnabled}
           hasPendingUpdate={hasPendingUpdate}
           syncStatus={{
@@ -406,6 +416,9 @@ export const AppShell: React.FC = () => {
           }}
           onMalPress={() => {
             if (currentRoute.name !== 'mal') navigate({ name: 'mal' });
+          }}
+          onDownloadsPress={() => {
+            if (currentRoute.name !== 'downloads') navigate({ name: 'downloads' });
           }}
         />
       )}

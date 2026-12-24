@@ -161,6 +161,44 @@
   gap: 14px;
 }
 
+.cornerActionBtn {
+  position: absolute;
+  top: 12px;
+  z-index: 2;
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  border: 1px solid var(--kuro-border);
+  background: var(--kuro-surface);
+  color: var(--kuro-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  transition: border-color 0.15s ease, background-color 0.15s ease, transform 0.12s ease;
+}
+
+.cornerActionBtn:hover,
+.cornerActionBtn:focus-visible {
+  border-color: var(--kuro-primary);
+  background: var(--kuro-card);
+  outline: none;
+}
+
+.cornerActionBtn:active {
+  transform: scale(0.94);
+}
+
+.cornerActionLeft {
+  left: 12px;
+}
+
+.cornerActionRight {
+  right: 12px;
+}
+
 .backdropBlur {
   position: absolute;
   inset: 0;
@@ -267,6 +305,10 @@
 
 .headerInnerCompact .badgeRow {
   justify-content: flex-start;
+}
+
+.headerInnerCompact .titleBlock {
+  padding-right: 44px;
 }
 
 .badge {
@@ -531,7 +573,34 @@
 .controlsRight {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
+}
+
+.downloadSeriesBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--kuro-border);
+  background: var(--kuro-surface);
+  color: var(--kuro-text);
+  font-family: var(--kuro-font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.downloadSeriesBtn:hover,
+.downloadSeriesBtn:focus-visible {
+  border-color: var(--kuro-primary);
+  background: var(--kuro-card);
+  outline: none;
 }
 
 .batchPill {
