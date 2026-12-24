@@ -227,6 +227,44 @@
   color: #f87171;
 }
 
+.dlIconDefault {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.dlIconCancel {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  color: #f87171;
+}
+
+.gridDownloadBtnCancelable:hover .dlIconDefault,
+.gridDownloadBtnCancelable:focus-visible .dlIconDefault,
+.listDownloadBtnCancelable:hover .dlIconDefault,
+.listDownloadBtnCancelable:focus-visible .dlIconDefault {
+  display: none;
+}
+
+.gridDownloadBtnCancelable:hover .dlIconCancel,
+.gridDownloadBtnCancelable:focus-visible .dlIconCancel,
+.listDownloadBtnCancelable:hover .dlIconCancel,
+.listDownloadBtnCancelable:focus-visible .dlIconCancel {
+  display: inline-flex;
+}
+
+.gridDownloadBtnCancelable:hover,
+.gridDownloadBtnCancelable:focus-visible {
+  background: rgba(248, 113, 113, 0.2);
+}
+
+.listDownloadBtnCancelable:hover,
+.listDownloadBtnCancelable:focus-visible {
+  border-color: #f87171;
+  background: rgba(248, 113, 113, 0.14);
+}
+
 @keyframes spin {
   from {
     transform: rotate(0deg);

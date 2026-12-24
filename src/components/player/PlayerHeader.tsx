@@ -5,6 +5,7 @@ import {
   Info,
   PictureInPicture2,
   SlidersHorizontal,
+  Tv,
 } from 'lucide-react';
 import styles from './player.module.css';
 
@@ -16,6 +17,7 @@ export interface PlayerHeaderProps {
   onStartPiP: () => void;
   onOpenOptions: () => void;
   onOpenInfo?: () => void;
+  onOpenSeriesDetail?: () => void;
   onOpenExternalPlayer?: () => void;
   onPointerEnter?: () => void;
   onPointerLeave?: () => void;
@@ -29,6 +31,7 @@ export const PlayerHeader = React.memo<PlayerHeaderProps>(function PlayerHeader(
   onStartPiP,
   onOpenOptions,
   onOpenInfo,
+  onOpenSeriesDetail,
   onOpenExternalPlayer,
   onPointerEnter,
   onPointerLeave,
@@ -60,6 +63,19 @@ export const PlayerHeader = React.memo<PlayerHeaderProps>(function PlayerHeader(
       </div>
 
       <div className={styles.osdHeaderActions}>
+        {onOpenSeriesDetail && (
+          <button
+            type="button"
+            className={styles.osdDetailBtn}
+            onClick={onOpenSeriesDetail}
+            aria-label="VAI ALLA SCHEDA DETTAGLI SERIE"
+            title="SCHEDA DETTAGLI SERIE"
+          >
+            <Tv size={15} aria-hidden="true" />
+            <span>DETTAGLI</span>
+          </button>
+        )}
+
         {onOpenExternalPlayer && (
           <button
             type="button"
@@ -99,7 +115,7 @@ export const PlayerHeader = React.memo<PlayerHeaderProps>(function PlayerHeader(
           className={styles.osdCircleBtn}
           onClick={onOpenOptions}
           aria-label="OPZIONI RIPRODUZIONE E VELOCITÀ"
-          title="OPZIONI, SERVER E VELOCITÀ"
+          title="OPZIONI E VELOCITÀ"
         >
           <SlidersHorizontal size={18} aria-hidden="true" />
         </button>

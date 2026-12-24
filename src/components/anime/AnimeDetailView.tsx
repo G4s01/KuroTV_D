@@ -300,7 +300,15 @@ export const AnimeDetailView: React.FC<AnimeDetailViewProps> = ({
           const existing = DownloadService.getDownloadItem(
             `${targetAnime.id}-ep-${ep.number}`
           );
-          if (existing?.status === 'paused' || existing?.status === 'error') {
+          if (
+            existing?.status === 'downloading' ||
+            existing?.status === 'queued'
+          ) {
+            void DownloadService.cancelDownload(existing.id);
+          } else if (
+            existing?.status === 'paused' ||
+            existing?.status === 'error'
+          ) {
             void DownloadService.resumeDownload(existing.id);
           } else if (!existing) {
             void DownloadService.startDownload(

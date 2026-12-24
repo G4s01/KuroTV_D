@@ -1,9 +1,18 @@
 import React from 'react';
-import { Film, ListVideo, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Film, ListVideo, X } from 'lucide-react';
 import { AppStorage } from '@/services/storage';
-import { useTheme } from '@/theme';
+import { getContrastTextColor, useTheme } from '@/theme';
 import type { Episode } from '@/types';
 import styles from './player.module.css';
+
+interface EpisodePageBatch {
+  id: string;
+  label: string;
+  startIndex: number;
+  endIndex: number;
+  startNumber: number;
+  endNumber: number;
+}
 
 export interface PlayerEpisodesCarouselSheetProps {
   isVisible: boolean;
@@ -13,6 +22,28 @@ export interface PlayerEpisodesCarouselSheetProps {
   animeId?: string;
   animeImage?: string;
   onSelectEpisode: (episode: Episode) => void;
+}
+
+function buildEpisodeBatches(episodes: Episode[]): EpisodePageBatch[] {
+  if (episodes.length === 0) return [];
+  const batchSize = episodes.length > 500 ? 50 : 25;
+  const batches: EpisodePageBatch[] = [];
+
+  for (let i = 0; i < episodes.length; i += batchSize) {
+    const slice = episodes.slice(i, i + batchSize);
+    const startNumber = slice[0]?.number ?? i + 1;
+    const endNumber = slice[slice.length - 1]?.number ?? i + slice.length;
+    batches.push({
+      id: `ep-batch-${i}-${startNumber}-${endNumber}`,
+      label: `${startNumber}-${endNumber}`,
+      startIndex: i,
+      endIndex: i + slice.length,
+      startNumber,
+      endNumber,
+    });
+  }
+
+  return batches;
 }
 
 export const PlayerEpisodesCarouselSheet: React.FC<PlayerEpisodesCarouselSheetProps> =
@@ -26,7 +57,42 @@ export const PlayerEpisodesCarouselSheet: React.FC<PlayerEpisodesCarouselSheetPr
     onSelectEpisode,
   }) {
     const { theme } = useTheme();
+    const primaryContrast = getContrastTextColor(theme.colors.primary);
     const dialogRef = React.useRef<HTMLDialogElement>(null);
+    const bodyRef = React.useRef<HTMLDivElement>(null);
+    const activeBatchBtnRef = React.useRef<HTMLButtonElement>(null);
+
+    const batches = React.useMemo(() => buildEpisodeBatches(episodes), [episodes]);
+
+    const currentBatchIndex = React.useMemo(() => {
+      if (batches.length === 0) return 0;
+      const byEp = batches.findIndex(
+        (b) =>
+          currentEpisodeNumber >= b.startNumber &&
+          currentEpisodeNumber <= b.endNumber
+      );
+      return byEp >= 0 ? byEp : 0;
+    }, [batches, currentEpisodeNumber]);
+
+    const [selectedBatchIndex, setSelectedBatchIndex] =
+      React.useState<number>(currentBatchIndex);
+
+    React.useEffect(() => {
+      if (isVisible) {
+        setSelectedBatchIndex(currentBatchIndex);
+      }
+    }, [isVisible, currentBatchIndex]);
+
+    const safeBatchIndex =
+      batches.length === 0
+        ? 0
+        : Math.max(0, Math.min(batches.length - 1, selectedBatchIndex));
+    const activeBatch = batches[safeBatchIndex];
+
+    const displayedEpisodes = React.useMemo(() => {
+      if (!activeBatch) return episodes;
+      return episodes.slice(activeBatch.startIndex, activeBatch.endIndex);
+    }, [activeBatch, episodes]);
 
     React.useEffect(() => {
       const dialog = dialogRef.current;
@@ -49,12 +115,25 @@ export const PlayerEpisodesCarouselSheet: React.FC<PlayerEpisodesCarouselSheetPr
       }
     }, [isVisible]);
 
+    React.useEffect(() => {
+      if (!isVisible) return;
+      if (bodyRef.current) {
+        bodyRef.current.scrollTop = 0;
+      }
+      activeBatchBtnRef.current?.scrollIntoView?.({
+        inline: 'center',
+        block: 'nearest',
+      });
+    }, [isVisible, safeBatchIndex]);
+
     if (!isVisible) return null;
+
+    const showBatches = batches.length > 1;
 
     return (
       <dialog
         ref={dialogRef}
-        className={styles.sheetDialog}
+        className={`${styles.sheetDialog} ${styles.episodesDialog}`}
         aria-labelledby="player-episodes-title"
         onCancel={(e) => {
           e.preventDefault();
@@ -70,6 +149,11 @@ export const PlayerEpisodesCarouselSheet: React.FC<PlayerEpisodesCarouselSheetPr
             <h2 id="player-episodes-title" className={styles.sheetTitle}>
               EPISODI ({episodes.length})
             </h2>
+            {showBatches && activeBatch && (
+              <span className={styles.episodesRangeBadge}>
+                {activeBatch.label}
+              </span>
+            )}
           </div>
 
           <button
@@ -83,9 +167,71 @@ export const PlayerEpisodesCarouselSheet: React.FC<PlayerEpisodesCarouselSheetPr
           </button>
         </div>
 
-        <div className={styles.sheetBody}>
+        {showBatches && (
+          <div
+            className={styles.episodesBatchBar}
+            role="navigation"
+            aria-label="PAGINE EPISODI"
+            data-testid="player-episodes-batch-bar"
+          >
+            <button
+              type="button"
+              className={styles.batchNavBtn}
+              disabled={safeBatchIndex <= 0}
+              onClick={() => setSelectedBatchIndex((i) => Math.max(0, i - 1))}
+              aria-label="PAGINA EPISODI PRECEDENTE"
+              title="PAGINA PRECEDENTE"
+            >
+              <ChevronLeft size={16} aria-hidden="true" />
+            </button>
+
+            <div className={styles.episodesBatchPills}>
+              {batches.map((batch, idx) => {
+                const active = idx === safeBatchIndex;
+                return (
+                  <button
+                    key={batch.id}
+                    ref={active ? activeBatchBtnRef : undefined}
+                    type="button"
+                    className={styles.episodesBatchPill}
+                    aria-pressed={active}
+                    style={
+                      active
+                        ? {
+                            backgroundColor: theme.colors.primary,
+                            borderColor: theme.colors.primary,
+                            color: primaryContrast,
+                          }
+                        : undefined
+                    }
+                    onClick={() => setSelectedBatchIndex(idx)}
+                  >
+                    {batch.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              className={styles.batchNavBtn}
+              disabled={safeBatchIndex >= batches.length - 1}
+              onClick={() =>
+                setSelectedBatchIndex((i) =>
+                  Math.min(batches.length - 1, i + 1)
+                )
+              }
+              aria-label="PAGINA EPISODI SUCCESSIVA"
+              title="PAGINA SUCCESSIVA"
+            >
+              <ChevronRight size={16} aria-hidden="true" />
+            </button>
+          </div>
+        )}
+
+        <div ref={bodyRef} className={styles.sheetBody}>
           <div className={styles.episodesStrip}>
-            {episodes.map((ep) => {
+            {displayedEpisodes.map((ep) => {
               const isCurrent = ep.number === currentEpisodeNumber;
               const progress = animeId
                 ? AppStorage.getWatchProgress(animeId, ep.number)
@@ -103,6 +249,7 @@ export const PlayerEpisodesCarouselSheet: React.FC<PlayerEpisodesCarouselSheetPr
                   key={`${ep.id}-${ep.number}`}
                   type="button"
                   className={styles.epCard}
+                  aria-current={isCurrent ? 'true' : undefined}
                   style={
                     isCurrent
                       ? {
@@ -133,7 +280,7 @@ export const PlayerEpisodesCarouselSheet: React.FC<PlayerEpisodesCarouselSheetPr
                         color: 'var(--kuro-text-muted)',
                       }}
                     >
-                      <Film size={22} aria-hidden="true" />
+                      <Film size={24} aria-hidden="true" />
                     </div>
                   )}
 

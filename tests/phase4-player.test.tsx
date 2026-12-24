@@ -5,7 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AniSkipButton } from '@/components/AniSkipButton';
 import { ServerBottomSheet } from '@/components/ServerBottomSheet';
 import {
+  FULLSCREEN_EDGE_THRESHOLD_PX,
   MAX_STALL_AUTO_RELOADS,
+  PlayerEpisodesCarouselSheet,
   PlayerTimeline,
   STALL_AUTO_RELOAD_THRESHOLD_MS,
   STALL_BUFFERING_THRESHOLD_MS,
@@ -18,11 +20,12 @@ import {
   formatDeltaTime,
   formatTime,
   getAniSkipChapterBadge,
+  isPointerAtViewportEdge,
   resolvePlayingChangeState,
   resolveStatusChangeState,
   syncPlayerSnapshot,
 } from '@/components/player';
-import { RouterProvider } from '@/router';
+import { RouterProvider, useRouter } from '@/router';
 import { computeAniSkipOverlayState, doesEndingCoincideWithEnd } from '@/services/aniskip';
 import { AnimeWorldScraper } from '@/services/scraper';
 import { AppStorage, desktopStorageAdapter } from '@/services/storage';
@@ -641,5 +644,216 @@ describe('Phase 4 — ServerBottomSheet & VideoPlayerView Desktop Integration', 
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('hides player OSD immediately on mouse leave, entering fullscreen, and fullscreen edges', async () => {
+    expect(isPointerAtViewportEdge(0, 400, 1280, 720)).toBe(true);
+    expect(
+      isPointerAtViewportEdge(640, FULLSCREEN_EDGE_THRESHOLD_PX, 1280, 720)
+    ).toBe(true);
+    expect(isPointerAtViewportEdge(1278, 360, 1280, 720)).toBe(true);
+    expect(isPointerAtViewportEdge(640, 718, 1280, 720)).toBe(true);
+    expect(isPointerAtViewportEdge(640, 360, 1280, 720)).toBe(false);
+
+    vi.spyOn(AnimeWorldScraper, 'getAnimeDetail').mockResolvedValue(MOCK_DETAIL);
+    vi.spyOn(AnimeWorldScraper, 'resolveEpisodeVideo').mockResolvedValue({
+      url: 'https://cdn.example.com/ep1.mp4',
+      format: 'mp4',
+      headers: {},
+      serverName: 'AnimeWorld Server',
+      serverId: '9',
+    });
+
+    Object.defineProperty(document.documentElement, 'requestFullscreen', {
+      value: vi.fn().mockResolvedValue(undefined),
+      configurable: true,
+    });
+
+    renderWithProviders(
+      <VideoPlayerView
+        animeId={MOCK_DETAIL.id}
+        episodeId="ep-1"
+        episodeNumber={1}
+        animeTitle={MOCK_DETAIL.title}
+      />
+    );
+
+    await waitFor(() =>
+      expect(screen.queryByText(/CARICAMENTO STREAM/i)).not.toBeInTheDocument()
+    );
+
+    const osd = screen.getByTestId('player-osd-layer');
+    const root = osd.parentElement!;
+    vi.spyOn(root, 'getBoundingClientRect').mockReturnValue({
+      x: 0,
+      y: 0,
+      left: 0,
+      top: 0,
+      right: 1280,
+      bottom: 720,
+      width: 1280,
+      height: 720,
+      toJSON: () => ({}),
+    });
+
+    // Leaving player hides OSD immediately
+    act(() => {
+      fireEvent.mouseLeave(root);
+    });
+    expect(osd.className).toMatch(/osdHidden/);
+
+    // Moving back inside shows OSD
+    act(() => {
+      fireEvent.mouseMove(root, { clientX: 640, clientY: 360 });
+    });
+    expect(osd.className).not.toMatch(/osdHidden/);
+
+    // Entering fullscreen hides OSD immediately
+    vi.useFakeTimers();
+    try {
+      const fsBtn = screen.getByRole('button', { name: 'SCHERMO INTERO' });
+      await act(async () => {
+        fireEvent.click(fsBtn);
+        await Promise.resolve();
+      });
+      expect(osd.className).toMatch(/osdHidden/);
+
+      // Immediate synthetic mousemove right after fullscreen transition is ignored
+      act(() => {
+        fireEvent.mouseMove(root, { clientX: 640, clientY: 360 });
+      });
+      expect(osd.className).toMatch(/osdHidden/);
+
+      // After suppression window, moving inside shows OSD
+      act(() => {
+        vi.advanceTimersByTime(300);
+        fireEvent.mouseMove(root, { clientX: 640, clientY: 360 });
+      });
+      expect(osd.className).not.toMatch(/osdHidden/);
+
+      // Moving to screen edge while fullscreen hides OSD immediately
+      act(() => {
+        fireEvent.mouseMove(root, { clientX: 640, clientY: 2 });
+      });
+      expect(osd.className).toMatch(/osdHidden/);
+
+      act(() => {
+        fireEvent.mouseMove(root, { clientX: 400, clientY: 300 });
+      });
+      expect(osd.className).not.toMatch(/osdHidden/);
+
+      act(() => {
+        fireEvent.mouseMove(root, { clientX: 1276, clientY: 300 });
+      });
+      expect(osd.className).toMatch(/osdHidden/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('hides server selector inside player options and navigates to series details from header button', async () => {
+    vi.spyOn(AnimeWorldScraper, 'getAnimeDetail').mockResolvedValue(MOCK_DETAIL);
+    vi.spyOn(AnimeWorldScraper, 'resolveEpisodeVideo').mockResolvedValue({
+      url: 'https://cdn.example.com/ep1.mp4',
+      format: 'mp4',
+      headers: {},
+      serverName: 'AnimeWorld Server',
+      serverId: '9',
+    });
+
+    const RouteProbe: React.FC = () => {
+      const { currentRoute } = useRouter();
+      return (
+        <div data-testid="route-probe">
+          {currentRoute.name}:{currentRoute.name === 'anime' ? currentRoute.animeId : ''}
+        </div>
+      );
+    };
+
+    renderWithProviders(
+      <>
+        <RouteProbe />
+        <VideoPlayerView
+          animeId={MOCK_DETAIL.id}
+          episodeId="ep-1"
+          episodeNumber={1}
+          animeTitle={MOCK_DETAIL.title}
+        />
+      </>
+    );
+
+    await waitFor(() =>
+      expect(AnimeWorldScraper.resolveEpisodeVideo).toHaveBeenCalled()
+    );
+
+    // Server selector must NOT appear in playback options
+    fireEvent.click(
+      screen.getByRole('button', { name: 'OPZIONI RIPRODUZIONE E VELOCITÀ' })
+    );
+    expect(screen.getByText('OPZIONI DI RIPRODUZIONE')).toBeInTheDocument();
+    expect(screen.queryByText(/SERVER VIDEO/i)).not.toBeInTheDocument();
+    expect(screen.queryByText('AnimeWorld Server')).not.toBeInTheDocument();
+    expect(screen.queryByText('Server 2')).not.toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'CHIUDI OPZIONI RIPRODUZIONE' })
+    );
+
+    // Clicking DETTAGLI navigates to the series detail route
+    fireEvent.click(
+      screen.getByRole('button', { name: 'VAI ALLA SCHEDA DETTAGLI SERIE' })
+    );
+    expect(screen.getByTestId('route-probe')).toHaveTextContent(
+      `anime:${MOCK_DETAIL.id}`
+    );
+  });
+
+  it('paginates PlayerEpisodesCarouselSheet into batches and opens on the current episode batch', () => {
+    const manyEpisodes = Array.from({ length: 60 }, (_, idx) => ({
+      id: `ep-${idx + 1}`,
+      number: idx + 1,
+      title: `Episodio ${idx + 1}`,
+    }));
+
+    const onSelectEpisode = vi.fn();
+    render(
+      <ThemeProvider>
+        <PlayerEpisodesCarouselSheet
+          isVisible={true}
+          onClose={vi.fn()}
+          episodes={manyEpisodes}
+          currentEpisodeNumber={32}
+          animeId="long-series"
+          onSelectEpisode={onSelectEpisode}
+        />
+      </ThemeProvider>
+    );
+
+    expect(screen.getByText('EPISODI (60)')).toBeInTheDocument();
+    expect(screen.getByTestId('player-episodes-batch-bar')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '1-25' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '26-50' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    expect(screen.getByRole('button', { name: '51-60' })).toBeInTheDocument();
+
+    // Only episodes in batch 26-50 should be rendered
+    expect(screen.queryByText('EP. 1')).not.toBeInTheDocument();
+    expect(screen.getByText('EP. 32')).toBeInTheDocument();
+    expect(screen.queryByText('EP. 55')).not.toBeInTheDocument();
+
+    // Step to next batch (51-60) via arrow button
+    fireEvent.click(
+      screen.getByRole('button', { name: 'PAGINA EPISODI SUCCESSIVA' })
+    );
+    expect(screen.getByText('EP. 55')).toBeInTheDocument();
+    expect(screen.queryByText('EP. 32')).not.toBeInTheDocument();
+
+    // Select batch 1-25 directly and click episode 3
+    fireEvent.click(screen.getByRole('button', { name: '1-25' }));
+    fireEvent.click(screen.getByText('EP. 3'));
+    expect(onSelectEpisode).toHaveBeenCalledWith(
+      expect.objectContaining({ number: 3 })
+    );
   });
 });

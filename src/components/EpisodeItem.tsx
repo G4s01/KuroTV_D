@@ -7,6 +7,7 @@ import {
   Download,
   Loader2,
   Play,
+  X,
 } from 'lucide-react';
 import { getContrastTextColor, useTheme } from '@/theme';
 import type { Episode } from '@/types';
@@ -39,14 +40,30 @@ function renderDownloadIcon(
       return <CheckCircle2 size={size} className={styles.dlCompleted} aria-hidden="true" />;
     case 'downloading':
       return (
-        <Loader2
-          size={size}
-          className={`${styles.dlActive} ${styles.spin}`}
-          aria-hidden="true"
-        />
+        <>
+          <span className={styles.dlIconDefault}>
+            <Loader2
+              size={size}
+              className={`${styles.dlActive} ${styles.spin}`}
+              aria-hidden="true"
+            />
+          </span>
+          <span className={styles.dlIconCancel}>
+            <X size={size} aria-hidden="true" />
+          </span>
+        </>
       );
     case 'queued':
-      return <Clock size={size} className={styles.dlQueued} aria-hidden="true" />;
+      return (
+        <>
+          <span className={styles.dlIconDefault}>
+            <Clock size={size} className={styles.dlQueued} aria-hidden="true" />
+          </span>
+          <span className={styles.dlIconCancel}>
+            <X size={size} aria-hidden="true" />
+          </span>
+        </>
+      );
     case 'failed':
       return <AlertCircle size={size} className={styles.dlFailed} aria-hidden="true" />;
     default:
@@ -71,6 +88,15 @@ export const EpisodeItem: React.FC<EpisodeItemProps> = React.memo(
     const primaryContrast = getContrastTextColor(theme.colors.primary);
     const showDownloadButton =
       Boolean(onDownloadPress) || downloadStatus !== 'idle';
+    const isCancelableDownload =
+      downloadStatus === 'downloading' || downloadStatus === 'queued';
+    const downloadActionLabel = isCancelableDownload
+      ? `ANNULLA DOWNLOAD EPISODIO ${episode.number}`
+      : downloadStatus === 'completed'
+        ? `EPISODIO ${episode.number} SCARICATO`
+        : downloadStatus === 'failed'
+          ? `RIPROVA DOWNLOAD EPISODIO ${episode.number}`
+          : `SCARICA EPISODIO ${episode.number}`;
 
     const handleDownloadClick = (event: React.MouseEvent) => {
       event.stopPropagation();
@@ -163,11 +189,13 @@ export const EpisodeItem: React.FC<EpisodeItemProps> = React.memo(
             {showDownloadButton && (
               <button
                 type="button"
-                className={styles.listDownloadBtn}
+                className={`${styles.listDownloadBtn} ${
+                  isCancelableDownload ? styles.listDownloadBtnCancelable : ''
+                }`}
                 onClick={handleDownloadClick}
                 disabled={!onDownloadPress}
-                title={`SCARICA EPISODIO ${episode.number}`}
-                aria-label={`SCARICA EPISODIO ${episode.number}`}
+                title={downloadActionLabel}
+                aria-label={downloadActionLabel}
               >
                 {renderDownloadIcon(downloadStatus, 15)}
               </button>
@@ -219,11 +247,11 @@ export const EpisodeItem: React.FC<EpisodeItemProps> = React.memo(
             type="button"
             className={`${styles.gridDownloadBtn} ${
               downloadStatus !== 'idle' ? styles.gridDownloadBtnVisible : ''
-            }`}
+            } ${isCancelableDownload ? styles.gridDownloadBtnCancelable : ''}`}
             onClick={handleDownloadClick}
             disabled={!onDownloadPress}
-            title={`SCARICA EPISODIO ${episode.number}`}
-            aria-label={`SCARICA EPISODIO ${episode.number}`}
+            title={downloadActionLabel}
+            aria-label={downloadActionLabel}
           >
             {renderDownloadIcon(downloadStatus, 12)}
           </button>

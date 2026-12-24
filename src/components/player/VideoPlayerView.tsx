@@ -14,7 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { AniSkipButton } from '@/components/AniSkipButton';
-import { ServerBottomSheet, type ServerOption } from '@/components/ServerBottomSheet';
+import { ServerBottomSheet } from '@/components/ServerBottomSheet';
 import { useRouter } from '@/router';
 import {
   computeAniSkipOverlayState,
@@ -51,6 +51,24 @@ import { PlayerInfoSheet } from './PlayerInfoSheet';
 import styles from './player.module.css';
 
 const SPEED_OPTIONS = [0.75, 1.0, 1.25, 1.5, 2.0];
+export const FULLSCREEN_EDGE_THRESHOLD_PX = 8;
+const FULLSCREEN_MOUSE_SUPPRESS_MS = 250;
+
+export function isPointerAtViewportEdge(
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  thresholdPx = FULLSCREEN_EDGE_THRESHOLD_PX
+): boolean {
+  if (width <= 0 || height <= 0) return false;
+  return (
+    x <= thresholdPx ||
+    y <= thresholdPx ||
+    x >= width - thresholdPx ||
+    y >= height - thresholdPx
+  );
+}
 
 export interface VideoPlayerViewProps {
   animeId: string;
@@ -71,13 +89,13 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
 }) => {
   const { theme } = useTheme();
   const primaryContrast = getContrastTextColor(theme.colors.primary);
-  const { goBack, replace } = useRouter();
+  const { stack, goBack, replace } = useRouter();
   const queryClient = useQueryClient();
 
   const videoRef = React.useRef<HTMLVideoElement | null>(null);
   const hlsRef = React.useRef<Hls | null>(null);
 
-  const [serverId, setServerId] = React.useState(
+  const [serverId] = React.useState(
     () => AppStorage.getSettings().defaultServer || '9'
   );
   const [playableUrl, setPlayableUrl] = React.useState<string | null>(null);
@@ -141,6 +159,7 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
   const hudTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const hideControlsTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const isPointerOverControlsRef = React.useRef(false);
+  const fullscreenEnteredAtRef = React.useRef(0);
   const seekAccumRef = React.useRef<{ delta: number; timer: ReturnType<typeof setTimeout> | null }>({
     delta: 0,
     timer: null,
@@ -148,13 +167,16 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
 
   const isAnyModalOpen = isOptionsOpen || isEpisodesOpen || isInfoOpen;
 
-  const canAutoHideControls =
-    isPlaying &&
+  const canHideControlsImmediately =
     !isScrubbing &&
     !isAnyModalOpen &&
     !isPipMode &&
     !isLoadingSource &&
     !sourceError;
+  const canHideImmediatelyRef = React.useRef(canHideControlsImmediately);
+  canHideImmediatelyRef.current = canHideControlsImmediately;
+
+  const canAutoHideControls = isPlaying && canHideControlsImmediately;
   const canAutoHideRef = React.useRef(canAutoHideControls);
   canAutoHideRef.current = canAutoHideControls;
 
@@ -164,6 +186,14 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
       hideControlsTimerRef.current = null;
     }
   }, []);
+
+  const hideControlsImmediately = React.useCallback(() => {
+    isPointerOverControlsRef.current = false;
+    clearAutoHideTimer();
+    if (canHideImmediatelyRef.current) {
+      setShowControls(false);
+    }
+  }, [clearAutoHideTimer]);
 
   const scheduleAutoHide = React.useCallback(() => {
     clearAutoHideTimer();
@@ -209,16 +239,6 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
       nextEpisode: idx < episodesList.length - 1 ? episodesList[idx + 1] : null,
     };
   }, [episodesList, episodeNumber, episodeId]);
-
-  const serversList = React.useMemo<ServerOption[]>(() => {
-    if (currentEpisodeObj?.servers && currentEpisodeObj.servers.length > 0) {
-      return currentEpisodeObj.servers.map((s) => ({ id: s.id, name: s.name }));
-    }
-    if (animeDetail?.servers && animeDetail.servers.length > 0) {
-      return animeDetail.servers.map((s) => ({ id: s.id, name: s.name }));
-    }
-    return [{ id: '9', name: 'AnimeWorld Server' }];
-  }, [currentEpisodeObj, animeDetail]);
 
   const { data: aniSkipResults = [] } = useAniSkipTimes({
     malId: animeDetail?.malId,
@@ -436,7 +456,7 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
         }
         setIsPlaying(false);
         setIsBuffering(false);
-        setSourceError('ERRORE FLUSSO HLS. PROVA UN ALTRO SERVER O APRI IN PLAYER ESTERNO.');
+        setSourceError('ERRORE FLUSSO HLS. RIPROVA O APRI IN PLAYER ESTERNO.');
       });
       hls.loadSource(playableUrl);
       hls.attachMedia(videoEl);
@@ -548,7 +568,15 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
   // Auto-enter fullscreen on player mount if enabled in Appearance settings
   React.useEffect(() => {
     if (!isPipMode && AppStorage.getSettings().launchPlayerFullscreen) {
-      void setDesktopFullscreen(true).then((active) => setIsFullscreen(active));
+      void setDesktopFullscreen(true).then((active) => {
+        setIsFullscreen(active);
+        if (active) {
+          fullscreenEnteredAtRef.current = Date.now();
+          isPointerOverControlsRef.current = false;
+          clearAutoHideTimer();
+          setShowControls(false);
+        }
+      });
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -613,7 +641,26 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
   const handleToggleFullscreen = React.useCallback(async () => {
     const next = await setDesktopFullscreen(!isFullscreen);
     setIsFullscreen(next);
-  }, [isFullscreen]);
+    if (next) {
+      fullscreenEnteredAtRef.current = Date.now();
+      hideControlsImmediately();
+    } else {
+      fullscreenEnteredAtRef.current = 0;
+    }
+  }, [isFullscreen, hideControlsImmediately]);
+
+  const handleOpenSeriesDetail = React.useCallback(() => {
+    const prevRoute = stack.length >= 2 ? stack[stack.length - 2] : undefined;
+    if (prevRoute?.name === 'anime' && prevRoute.animeId === animeId) {
+      goBack();
+      return;
+    }
+    replace({
+      name: 'anime',
+      animeId,
+      title: animeDetail?.title || animeTitle,
+    });
+  }, [stack, animeId, animeDetail?.title, animeTitle, goBack, replace]);
 
   const handleTogglePip = React.useCallback(async () => {
     const next = !isPipMode;
@@ -837,7 +884,30 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
   return (
     <div
       className={rootClass}
-      onMouseMove={() => {
+      onMouseMove={(e) => {
+        if (isFullscreen) {
+          const rect = e.currentTarget.getBoundingClientRect();
+          const hasRect = rect.width > 0 && rect.height > 0;
+          const relX = hasRect ? e.clientX - rect.left : e.clientX;
+          const relY = hasRect ? e.clientY - rect.top : e.clientY;
+          const width = hasRect ? rect.width : window.innerWidth;
+          const height = hasRect ? rect.height : window.innerHeight;
+          if (
+            isPointerAtViewportEdge(
+              relX,
+              relY,
+              width,
+              height,
+              FULLSCREEN_EDGE_THRESHOLD_PX
+            )
+          ) {
+            hideControlsImmediately();
+            return;
+          }
+          if (Date.now() - fullscreenEnteredAtRef.current < FULLSCREEN_MOUSE_SUPPRESS_MS) {
+            return;
+          }
+        }
         if (!showControls) {
           setShowControls(true);
         } else {
@@ -845,8 +915,7 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
         }
       }}
       onMouseLeave={() => {
-        isPointerOverControlsRef.current = false;
-        scheduleAutoHide();
+        hideControlsImmediately();
       }}
       onClick={() => {
         if (!isPipMode) togglePlayPause();
@@ -948,7 +1017,7 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
           setIsPlaying(false);
           setIsBuffering(false);
           if (playableUrl) {
-            setSourceError('CODEC O STREAM NON SUPPORTATO. PROVA UN ALTRO SERVER O APRI IN MPV / VLC.');
+            setSourceError('CODEC O STREAM NON SUPPORTATO. RIPROVA O APRI IN MPV / VLC.');
           }
         }}
       />
@@ -1132,6 +1201,7 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
             onStartPiP={() => void handleTogglePip()}
             onOpenOptions={() => setIsOptionsOpen(true)}
             onOpenInfo={() => setIsInfoOpen(true)}
+            onOpenSeriesDetail={handleOpenSeriesDetail}
             onOpenExternalPlayer={() => void handleOpenExternal('auto')}
             onPointerEnter={handleControlsPointerEnter}
             onPointerLeave={handleControlsPointerLeave}
@@ -1234,19 +1304,13 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
       <ServerBottomSheet
         isVisible={isOptionsOpen}
         onClose={() => setIsOptionsOpen(false)}
-        servers={serversList}
-        currentServerId={serverId}
-        onSelectServer={(nextId) => {
-          setServerId(nextId);
-          AppStorage.saveSettings({ defaultServer: nextId });
-        }}
         currentSpeed={playbackSpeed}
         onSelectSpeed={(s) => {
           setPlaybackSpeed(s);
           showTransientHud(`VELOCITÀ ${s}X`);
         }}
         onOpenExternalPlayer={(choice) => void handleOpenExternal(choice)}
-        showServerSelection={serversList.length > 0}
+        showServerSelection={false}
       />
 
       <PlayerEpisodesCarouselSheet

@@ -138,6 +138,32 @@
   flex-shrink: 0;
 }
 
+.osdDetailBtn {
+  height: 42px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(0, 0, 0, 0.62);
+  color: #ffffff;
+  font-family: var(--kuro-font-mono);
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.osdDetailBtn:hover,
+.osdDetailBtn:focus-visible {
+  border-color: var(--kuro-primary);
+  background: rgba(20, 20, 20, 0.9);
+}
+
 .centerControls {
   display: flex;
   align-items: center;
@@ -479,6 +505,16 @@
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.85);
 }
 
+.sheetDialog[open] {
+  display: flex;
+}
+
+.episodesDialog {
+  width: min(1080px, calc(100vw - 48px));
+  height: min(760px, calc(100vh - 64px));
+  max-height: calc(100vh - 48px);
+}
+
 .sheetDialog::backdrop {
   background: rgba(0, 0, 0, 0.78);
   backdrop-filter: blur(4px);
@@ -490,6 +526,7 @@
   justify-content: space-between;
   padding: 15px 18px;
   border-bottom: 1px solid var(--kuro-border);
+  flex-shrink: 0;
 }
 
 .sheetTitleWrap {
@@ -506,48 +543,133 @@
   text-transform: uppercase;
 }
 
+.episodesRangeBadge {
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--kuro-border);
+  background: var(--kuro-surface);
+  color: var(--kuro-text-secondary);
+  font-family: var(--kuro-font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+}
+
+.episodesBatchBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--kuro-border);
+  background: var(--kuro-surface);
+  flex-shrink: 0;
+}
+
+.episodesBatchPills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  flex: 1;
+  min-width: 0;
+  scrollbar-width: thin;
+  padding: 2px 0;
+}
+
+.episodesBatchPill {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--kuro-border);
+  background: var(--kuro-card);
+  color: var(--kuro-text);
+  font-family: var(--kuro-font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+
+.episodesBatchPill:hover,
+.episodesBatchPill:focus-visible {
+  border-color: var(--kuro-primary);
+}
+
+.batchNavBtn {
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  border: 1px solid var(--kuro-border);
+  background: var(--kuro-card);
+  color: var(--kuro-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: border-color 0.12s ease, opacity 0.12s ease;
+}
+
+.batchNavBtn:hover:not(:disabled),
+.batchNavBtn:focus-visible:not(:disabled) {
+  border-color: var(--kuro-primary);
+}
+
+.batchNavBtn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
 .sheetBody {
   padding: 18px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 14px;
+  flex: 1;
+  min-height: 0;
 }
 
 .episodesStrip {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 14px;
 }
 
 .epCard {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 8px;
+  gap: 8px;
+  padding: 10px;
   border-radius: 10px;
   border: 1.5px solid var(--kuro-border);
   background: var(--kuro-surface);
   color: var(--kuro-text);
   cursor: pointer;
   text-align: left;
+  transition: border-color 0.12s ease, transform 0.12s ease;
 }
 
-.epCard:hover {
+.epCard:hover,
+.epCard:focus-visible {
   border-color: var(--kuro-primary);
+  transform: translateY(-1px);
 }
 
 .epCardThumb {
   width: 100%;
-  height: 82px;
+  aspect-ratio: 16 / 9;
   border-radius: 6px;
   object-fit: cover;
   background: var(--kuro-card);
 }
 
 .epCardTitle {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
   text-transform: uppercase;
   overflow: hidden;

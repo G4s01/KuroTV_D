@@ -6,9 +6,11 @@ import {
   AnimeDetailView,
   AppShell,
   findEpisodeByDeepLinkToken,
+  registerAnimeDetailDownloadAdapter,
   registerAnimeDetailMalSlot,
   resolveAnimePlayTarget,
 } from '@/components';
+import { DownloadService } from '@/services/downloads';
 import { RouterProvider } from '@/router';
 import { AnimeWorldScraper } from '@/services/scraper';
 import { AppStorage, desktopStorageAdapter } from '@/services/storage';
@@ -488,5 +490,53 @@ describe('Phase 5: Anime Detail Master-Detail, Episodes & Deep Links', () => {
     await waitFor(() => {
       expect(screen.getByTestId('anime-detail-screen')).toBeInTheDocument();
     });
+  });
+
+  it('starts and cancels a single episode download by re-pressing its tile button', async () => {
+    registerAnimeDetailDownloadAdapter(null);
+    const detail = makeDetail(4);
+    vi.spyOn(AnimeWorldScraper, 'getAnimeDetail').mockResolvedValue(detail);
+    vi.spyOn(DownloadService, 'processQueue').mockResolvedValue(undefined);
+    const cancelSpy = vi.spyOn(DownloadService, 'cancelDownload');
+
+    renderWithProviders(
+      <AnimeDetailView
+        animeId="solo-leveling"
+        onBack={vi.fn()}
+        onPlayEpisode={vi.fn()}
+        onSelectAnime={vi.fn()}
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('episode-item-1')).toBeInTheDocument();
+    });
+
+    const startBtn = screen.getByRole('button', {
+      name: 'SCARICA EPISODIO 1',
+    });
+    fireEvent.click(startBtn);
+
+    await waitFor(() => {
+      expect(
+        DownloadService.getDownloadItem('solo-leveling-ep-1')?.status
+      ).toBe('queued');
+    });
+
+    const cancelBtn = await screen.findByRole('button', {
+      name: 'ANNULLA DOWNLOAD EPISODIO 1',
+    });
+    fireEvent.click(cancelBtn);
+
+    await waitFor(() => {
+      expect(cancelSpy).toHaveBeenCalledWith('solo-leveling-ep-1');
+      expect(
+        DownloadService.getDownloadItem('solo-leveling-ep-1')
+      ).toBeUndefined();
+    });
+
+    expect(
+      await screen.findByRole('button', { name: 'SCARICA EPISODIO 1' })
+    ).toBeInTheDocument();
   });
 });
