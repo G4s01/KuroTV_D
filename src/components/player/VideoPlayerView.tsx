@@ -36,6 +36,7 @@ import { AnimeWorldScraper } from '@/services/scraper';
 import { MalSyncService } from '@/services/mal';
 import { AppStorage } from '@/services/storage';
 import { SyncManager } from '@/services/sync';
+import { isTauriRuntime } from '@/services/tauri/platform';
 import { getContrastTextColor, useTheme } from '@/theme';
 import type { AnimeDetail, Episode } from '@/types';
 import {
@@ -519,7 +520,31 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
     window.addEventListener('blur', onWindowBlur);
     document.addEventListener('visibilitychange', onVisibilityChange);
 
+    let cancelled = false;
+    let unlistenNativeLeave: (() => void) | undefined;
+    if (isTauriRuntime()) {
+      void (async () => {
+        try {
+          const { listen } = await import('@tauri-apps/api/event');
+          const unlisten = await listen('kuro://window-pointer-leave', () => {
+            if (!cancelled) {
+              hideControlsImmediately();
+            }
+          });
+          if (cancelled) {
+            unlisten();
+          } else {
+            unlistenNativeLeave = unlisten;
+          }
+        } catch {
+          // Optional outside Tauri desktop runtime
+        }
+      })();
+    }
+
     return () => {
+      cancelled = true;
+      unlistenNativeLeave?.();
       window.removeEventListener('mouseout', onPointerExitWindow);
       window.removeEventListener('pointerout', onPointerExitWindow);
       document.documentElement.removeEventListener('mouseleave', onDocumentMouseLeave);

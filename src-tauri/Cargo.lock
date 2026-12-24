@@ -1980,12 +1980,13 @@ dependencies = [
 
 [[package]]
 name = "kurotv-d"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "axum",
  "bytes",
  "fs2",
  "futures-core",
+ "gtk",
  "percent-encoding",
  "reqwest 0.12.28",
  "serde",

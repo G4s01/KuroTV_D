@@ -522,6 +522,47 @@ fn relaunch_app(app: tauri::AppHandle) {
     }
 }
 
+#[cfg(target_os = "linux")]
+fn should_emit_pointer_leave(mode: gtk::gdk::CrossingMode, detail: gtk::gdk::NotifyType) -> bool {
+    mode == gtk::gdk::CrossingMode::Normal && detail != gtk::gdk::NotifyType::Inferior
+}
+
+#[cfg(target_os = "linux")]
+fn attach_linux_pointer_leave_hook(app: &tauri::App) {
+    use gtk::gdk;
+    use gtk::prelude::{WidgetExt, WidgetExtManual};
+
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+
+    // WebKitGTK does not reliably dispatch DOM mouseleave/mouseout/pointerout when
+    // the cursor exits the GTK window (especially on Wayland or with dmabuf disabled).
+    // Forward native GTK leave-notify events directly to the frontend.
+    let app_for_win = app.handle().clone();
+    if let Ok(gtk_win) = window.gtk_window() {
+        gtk_win.add_events(gdk::EventMask::LEAVE_NOTIFY_MASK);
+        gtk_win.connect_leave_notify_event(move |_widget, event| {
+            if should_emit_pointer_leave(event.mode(), event.detail()) {
+                let _ = app_for_win.emit("kuro://window-pointer-leave", ());
+            }
+            gtk::glib::Propagation::Proceed
+        });
+    }
+
+    let app_for_webview = app.handle().clone();
+    let _ = window.with_webview(move |webview| {
+        let wk_view = webview.inner();
+        wk_view.add_events(gdk::EventMask::LEAVE_NOTIFY_MASK);
+        wk_view.connect_leave_notify_event(move |_widget, event| {
+            if should_emit_pointer_leave(event.mode(), event.detail()) {
+                let _ = app_for_webview.emit("kuro://window-pointer-leave", ());
+            }
+            gtk::glib::Propagation::Proceed
+        });
+    });
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let mut builder = tauri::Builder::default()
@@ -586,9 +627,17 @@ pub fn run() {
             app.manage(DesktopPipWindowState::default());
             app.manage(AppCloseGuardState::default());
             app.manage(oauth_loopback::OAuthLoopbackState::default());
+            #[cfg(target_os = "linux")]
+            attach_linux_pointer_leave_hook(app);
             Ok(())
         })
         .on_window_event(|window, event| {
+            #[cfg(target_os = "linux")]
+            if let tauri::WindowEvent::Focused(false) = event {
+                if window.label() == "main" {
+                    let _ = window.emit("kuro://window-pointer-leave", ());
+                }
+            }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 if window.label() != "main" {
                     return;
@@ -798,6 +847,40 @@ mod tests {
             (OsString::from("DISPLAY"), OsString::from(":0")),
         ];
         assert_eq!(build_sanitized_unix_env(&raw), raw);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn should_emit_pointer_leave_filters_grabs_and_inferior_crossings() {
+        use gtk::gdk::{CrossingMode, NotifyType};
+        assert!(should_emit_pointer_leave(
+            CrossingMode::Normal,
+            NotifyType::Ancestor
+        ));
+        assert!(should_emit_pointer_leave(
+            CrossingMode::Normal,
+            NotifyType::Nonlinear
+        ));
+        assert!(should_emit_pointer_leave(
+            CrossingMode::Normal,
+            NotifyType::NonlinearVirtual
+        ));
+        assert!(should_emit_pointer_leave(
+            CrossingMode::Normal,
+            NotifyType::Virtual
+        ));
+        assert!(!should_emit_pointer_leave(
+            CrossingMode::Normal,
+            NotifyType::Inferior
+        ));
+        assert!(!should_emit_pointer_leave(
+            CrossingMode::Grab,
+            NotifyType::Nonlinear
+        ));
+        assert!(!should_emit_pointer_leave(
+            CrossingMode::Ungrab,
+            NotifyType::Ancestor
+        ));
     }
 
     #[cfg(unix)]
