@@ -36,11 +36,13 @@ import styles from './home.module.css';
 export interface HomeViewProps {
   searchTriggerToken?: number;
   searchInputRef?: React.RefObject<HTMLInputElement | null>;
+  onResetScroll?: () => void;
 }
 
 export const HomeView: React.FC<HomeViewProps> = ({
   searchTriggerToken = 0,
   searchInputRef,
+  onResetScroll,
 }) => {
   const { theme } = useTheme();
   const { numColumns, cardWidth, cardHeight } = useResponsiveLayout();
@@ -75,6 +77,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [isClearAllSearchConfirmOpen, setIsClearAllSearchConfirmOpen] = React.useState(false);
 
   const isSearchHistoryActive = AppStorage.isSearchHistoryEnabled();
+
+  const prevSearchActiveRef = React.useRef(isSearchActive);
+  React.useEffect(() => {
+    if (isSearchActive && !prevSearchActiveRef.current) {
+      onResetScroll?.();
+    }
+    prevSearchActiveRef.current = isSearchActive;
+  }, [isSearchActive, onResetScroll]);
 
   React.useEffect(() => {
     if (searchTriggerToken > 0) {

@@ -212,7 +212,9 @@ class DownloadManager {
 
   private activeDownloadId: string | null = null;
   private activeExecutionToken: symbol | null = null;
+  private activeTransferPromise: Promise<void> | null = null;
   private isProcessingQueue = false;
+  private isShuttingDown = false;
   private cancelledItems: WeakSet<DownloadItem> = new WeakSet();
   private pausedItems: WeakSet<DownloadItem> = new WeakSet();
 
@@ -260,7 +262,9 @@ class DownloadManager {
   public reloadFromStorage(): void {
     this.activeDownloadId = null;
     this.activeExecutionToken = null;
+    this.activeTransferPromise = null;
     this.isProcessingQueue = false;
+    this.isShuttingDown = false;
     this.sizeProbeStates.clear();
     this.speedById.clear();
     this.detailCache.clear();
@@ -271,6 +275,78 @@ class DownloadManager {
     this.loadCatalog();
     this.notifySettingsListeners();
     this.notifyListListeners();
+  }
+
+  /**
+   * Re-hydrates settings and catalog AFTER initStorageBridge() finishes loading
+   * kurotv-storage.json from disk, because this singleton is constructed during
+   * ES module evaluation before bootstrap() completes.
+   */
+  public async hydrateFromStorage(): Promise<void> {
+    if (this.activeDownloadId || this.isProcessingQueue) {
+      return;
+    }
+    this.isShuttingDown = false;
+    this.loadSettings();
+    this.loadCatalog();
+    this.notifySettingsListeners();
+    this.notifyListListeners();
+    if (this.transport) {
+      await this.syncNativeDirectories();
+    }
+  }
+
+  /**
+   * Synchronously persists the current download catalog snapshot during page unload
+   * without cancelling an ongoing transfer if the unload is aborted.
+   */
+  public persistCatalogForClose(): void {
+    this.saveCatalog();
+  }
+
+  /**
+   * Gracefully pauses any in-flight download on app close while preserving all
+   * queued/paused/completed entries and keeping the .part file intact for resume.
+   */
+  public async pauseForAppClose(): Promise<void> {
+    this.isShuttingDown = true;
+
+    const activeId = this.activeDownloadId;
+    const activePromise = this.activeTransferPromise;
+    let modified = false;
+
+    for (const item of this.items.values()) {
+      if (item.status === 'downloading') {
+        this.pausedItems.add(item);
+        item.status = 'paused';
+        item.error = undefined;
+        this.speedById.delete(item.id);
+        modified = true;
+      }
+    }
+
+    if (activeId) {
+      this.activeDownloadId = null;
+      this.activeExecutionToken = null;
+    }
+
+    if (modified || this.items.size > 0) {
+      this.saveCatalog();
+    }
+
+    if (activeId && this.transport) {
+      try {
+        await this.transport.interruptTransfer(activeId, false);
+      } catch {
+        // Ignore interruption errors during shutdown
+      }
+      if (activePromise) {
+        await Promise.race([
+          activePromise.catch(() => {}),
+          new Promise<void>((resolve) => setTimeout(resolve, 250)),
+        ]);
+      }
+    }
   }
 
   private loadSettings(): void {
@@ -909,7 +985,9 @@ class DownloadManager {
   }
 
   public async processQueue(): Promise<void> {
-    if (this.isProcessingQueue || this.activeDownloadId) return;
+    if (this.isShuttingDown || this.isProcessingQueue || this.activeDownloadId) {
+      return;
+    }
     this.isProcessingQueue = true;
 
     try {
@@ -921,8 +999,11 @@ class DownloadManager {
         return;
       }
 
-      await this.executeDownload(queuedItem);
+      const task = this.executeDownload(queuedItem);
+      this.activeTransferPromise = task;
+      await task;
     } finally {
+      this.activeTransferPromise = null;
       this.isProcessingQueue = false;
     }
   }
@@ -1151,7 +1232,10 @@ class DownloadManager {
     const wasPaused = (): boolean =>
       this.pausedItems.has(item) || item.status === 'paused';
     const wasInterrupted = (): boolean =>
-      wasCancelled() || wasPaused() || this.activeExecutionToken !== runToken;
+      this.isShuttingDown ||
+      wasCancelled() ||
+      wasPaused() ||
+      this.activeExecutionToken !== runToken;
 
     item.status = 'downloading';
     item.error = undefined;
@@ -1168,11 +1252,12 @@ class DownloadManager {
         item.preferredServerId
       );
       if (wasInterrupted()) {
-        if (this.hasQueuedDownloads()) nextQueueDelayMs = 150;
+        if (!this.isShuttingDown && this.hasQueuedDownloads()) nextQueueDelayMs = 150;
         return;
       }
 
-      item.remoteUrl = resolved.url;
+      // Never persist transient signed CDN URLs onto item.remoteUrl so resuming
+      // after pause or app restart always resolves a fresh URL and headers.
       item.format = 'mp4';
 
       const transferOutcome = await this.transport.startTransfer(
@@ -1197,7 +1282,7 @@ class DownloadManager {
       );
 
       if (wasInterrupted() || transferOutcome.status !== 'completed') {
-        if (this.hasQueuedDownloads()) nextQueueDelayMs = 150;
+        if (!this.isShuttingDown && this.hasQueuedDownloads()) nextQueueDelayMs = 150;
         return;
       }
 
@@ -1218,7 +1303,7 @@ class DownloadManager {
       }
     } catch (err) {
       if (wasInterrupted()) {
-        if (this.hasQueuedDownloads()) nextQueueDelayMs = 150;
+        if (!this.isShuttingDown && this.hasQueuedDownloads()) nextQueueDelayMs = 150;
         return;
       }
 
@@ -1238,7 +1323,7 @@ class DownloadManager {
         this.activeExecutionToken = null;
       }
 
-      if (nextQueueDelayMs !== null) {
+      if (nextQueueDelayMs !== null && !this.isShuttingDown) {
         setTimeout(() => {
           void this.processQueue();
         }, nextQueueDelayMs);

@@ -664,4 +664,161 @@ describe('Phase 6: Offline Download Manager FIFO & Scaricati UI', () => {
     });
     expect(DownloadService.getDownloadItem('frieren-ep-1')?.speedBytesPerSec).toBe(0);
   });
+
+  it('hydrates persisted settings, queue, completed, and in-progress items after storage bridge init', async () => {
+    const mockTransport = createMockTransport();
+    DownloadService.setTransportForTesting(mockTransport);
+
+    // Seed browser snapshot to simulate disk storage loaded by initStorageBridge()
+    localStorage.setItem(
+      'kuro.kv.snapshot',
+      JSON.stringify({
+        kuro_download_settings: JSON.stringify({
+          customDirectoryUri: '/mnt/custom/anime',
+          wifiOnly: false,
+          confirmSingleEpisodeDownload: true,
+        }),
+        kuro_downloads_catalog: JSON.stringify([
+          {
+            id: 'frieren-ep-1',
+            animeId: 'frieren',
+            animeTitle: 'Frieren',
+            animeThumbnail: 'thumb.jpg',
+            episodeNumber: 1,
+            episodeTitle: 'Episodio 1',
+            fileUri: '/mnt/custom/anime/frieren/ep_1.mp4',
+            remoteUrl: '',
+            format: 'mp4',
+            totalBytes: 100000,
+            downloadedBytes: 100000,
+            progress: 100,
+            status: 'completed',
+            createdAt: 1000,
+            completedAt: 2000,
+          },
+          {
+            id: 'frieren-ep-2',
+            animeId: 'frieren',
+            animeTitle: 'Frieren',
+            animeThumbnail: 'thumb.jpg',
+            episodeNumber: 2,
+            episodeTitle: 'Episodio 2',
+            fileUri: '/mnt/custom/anime/frieren/ep_2.mp4',
+            remoteUrl: '',
+            format: 'mp4',
+            totalBytes: 100000,
+            downloadedBytes: 42000,
+            progress: 42,
+            status: 'downloading',
+            createdAt: 2000,
+          },
+          {
+            id: 'frieren-ep-3',
+            animeId: 'frieren',
+            animeTitle: 'Frieren',
+            animeThumbnail: 'thumb.jpg',
+            episodeNumber: 3,
+            episodeTitle: 'Episodio 3',
+            fileUri: '/mnt/custom/anime/frieren/ep_3.mp4',
+            remoteUrl: '',
+            format: 'mp4',
+            totalBytes: 0,
+            downloadedBytes: 0,
+            progress: 0,
+            status: 'queued',
+            createdAt: 3000,
+          },
+        ]),
+      })
+    );
+
+    // Simulate startup before hydrate() completes: in-memory adapter is empty
+    desktopStorageAdapter.resetForTesting();
+    DownloadService.reloadFromStorage();
+    expect(DownloadService.getAllDownloads()).toHaveLength(0);
+    expect(DownloadService.getSettings().customDirectoryUri).toBeNull();
+
+    // Now run the exact bootstrap sequence: hydrate() -> hydrateFromStorage()
+    await desktopStorageAdapter.hydrate();
+    await DownloadService.hydrateFromStorage();
+
+    expect(DownloadService.getSettings().customDirectoryUri).toBe('/mnt/custom/anime');
+    expect(DownloadService.getSettings().confirmSingleEpisodeDownload).toBe(true);
+    expect(mockTransport.registerCustomDir).toHaveBeenCalledWith('/mnt/custom/anime');
+
+    expect(DownloadService.getEpisodeDownloadStatus('frieren', 1)).toBe('completed');
+    const ep2 = DownloadService.getDownloadItem('frieren-ep-2');
+    expect(ep2?.status).toBe('paused');
+    expect(ep2?.downloadedBytes).toBe(42000);
+    expect(ep2?.progress).toBe(42);
+    expect(DownloadService.getEpisodeDownloadStatus('frieren', 3)).toBe('queued');
+  });
+
+  it('pauses active download on app close preserving progress, .part file, and queue without starting next item', async () => {
+    const transferControl: { release: (() => void) | null } = { release: null };
+    const transferStarted = new Promise<void>((resolve) => {
+      const mockTransport = createMockTransport({
+        startTransfer: vi.fn(async (req, onProgress) => {
+          onProgress(50000, 200000, 25, 2 * 1024 * 1024);
+          resolve();
+          await new Promise<void>((r) => {
+            transferControl.release = r;
+          });
+          return {
+            id: req.id,
+            status: 'paused' as const,
+            filePath: `/downloads/${req.animeId}/ep_${req.episodeNumber}.mp4`,
+            downloadedBytes: 50000,
+            totalBytes: 200000,
+          };
+        }),
+      });
+      DownloadService.setTransportForTesting(mockTransport);
+    });
+
+    vi.spyOn(AnimeWorldScraper, 'getAnimeDetail').mockResolvedValue(makeDetail(2));
+    const resolveSpy = vi
+      .spyOn(AnimeWorldScraper, 'resolveEpisodeVideo')
+      .mockResolvedValue({
+        url: 'https://cdn.example.com/signed-token-1.mp4',
+        format: 'mp4',
+        serverId: '9',
+        serverName: 'Server 9',
+        headers: { Referer: 'https://animeworld.ac/' },
+      });
+
+    await DownloadService.startBatchDownload(
+      { id: 'frieren', title: 'Frieren', thumbnail: 'thumb.jpg' },
+      makeEpisodes(2),
+      '9'
+    );
+    await transferStarted;
+
+    // Close app while ep 1 is at 25% and ep 2 is queued
+    const interruptSpy = vi.spyOn(
+      (DownloadService as unknown as { transport: DownloadTransport }).transport,
+      'interruptTransfer'
+    );
+    const closePromise = DownloadService.pauseForAppClose();
+    transferControl.release?.();
+    await closePromise;
+
+    // Must preserve .part file (deletePartial = false)
+    expect(interruptSpy).toHaveBeenCalledWith('frieren-ep-1', false);
+    // Transient signed URL must NOT be persisted on the item
+    const persisted = JSON.parse(
+      desktopStorageAdapter.getString('kuro_downloads_catalog') || '[]'
+    ) as Array<{ id: string; status: string; downloadedBytes: number; progress: number; remoteUrl: string }>;
+    const p1 = persisted.find((i) => i.id === 'frieren-ep-1');
+    const p2 = persisted.find((i) => i.id === 'frieren-ep-2');
+    expect(p1?.status).toBe('paused');
+    expect(p1?.downloadedBytes).toBe(50000);
+    expect(p1?.progress).toBe(25);
+    expect(p1?.remoteUrl).toBe('');
+    expect(p2?.status).toBe('queued');
+
+    // Ep 2 must NOT have started downloading during shutdown
+    expect(resolveSpy).toHaveBeenCalledTimes(1);
+    expect(DownloadService.getEpisodeDownloadStatus('frieren', 2)).toBe('queued');
+  });
 });

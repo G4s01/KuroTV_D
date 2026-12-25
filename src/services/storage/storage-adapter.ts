@@ -26,6 +26,7 @@ function isPrimitive(val: unknown): val is StoragePrimitive {
 class DesktopBridgeStorage implements StorageAdapter {
   private map = new Map<string, StoragePrimitive>();
   private pendingWrites = new Set<Promise<unknown>>();
+  private writeQueue: Promise<void> = Promise.resolve();
   private hydrated = false;
 
   getString(key: string): string | undefined {
@@ -90,13 +91,15 @@ class DesktopBridgeStorage implements StorageAdapter {
   }
 
   private enqueueTauriOp(task: () => Promise<void>): void {
-    const p = task()
+    const p = this.writeQueue
+      .then(() => task())
       .catch((err) => {
         console.warn('[StorageAdapter] Write-through failed:', err);
       })
       .finally(() => {
         this.pendingWrites.delete(p);
       });
+    this.writeQueue = p;
     this.pendingWrites.add(p);
   }
 

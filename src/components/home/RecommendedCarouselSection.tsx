@@ -20,13 +20,26 @@ export const RecommendedCarouselSection = React.memo(function RecommendedCarouse
 }: RecommendedCarouselSectionProps) {
   const { theme } = useTheme();
   const trackRef = React.useRef<HTMLDivElement>(null);
+  const hasMountedRef = React.useRef(false);
 
   React.useEffect(() => {
+    if (!hasMountedRef.current) {
+      hasMountedRef.current = true;
+      return;
+    }
     const track = trackRef.current;
     if (!track) return;
     const targetCard = track.children[safeFocusedIndex] as HTMLElement | undefined;
-    if (targetCard && typeof targetCard.scrollIntoView === 'function') {
-      targetCard.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+    if (!targetCard) return;
+    const cardLeft = targetCard.offsetLeft;
+    const cardRight = cardLeft + targetCard.offsetWidth;
+    if (cardLeft < track.scrollLeft) {
+      track.scrollTo?.({ left: Math.max(0, cardLeft - 8), behavior: 'smooth' });
+    } else if (cardRight > track.scrollLeft + track.clientWidth) {
+      track.scrollTo?.({
+        left: cardRight - track.clientWidth + 8,
+        behavior: 'smooth',
+      });
     }
   }, [safeFocusedIndex]);
 

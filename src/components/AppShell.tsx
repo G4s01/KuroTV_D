@@ -18,6 +18,7 @@ import {
 } from '@/services/sync';
 import { initDeviceMetadata } from '@/services/sync/device-info';
 import { isTauriRuntime } from '@/services/tauri/platform';
+import { flushStorageBridge } from '@/services/storage/storage-adapter';
 import {
   UpdaterService,
   UpdateStore,
@@ -137,6 +138,7 @@ export const AppShell: React.FC = () => {
 
     const onBeforeUnload = () => {
       window.dispatchEvent(new CustomEvent('kuro:save-playback-before-close'));
+      DownloadService.persistCatalogForClose();
       SyncManager.flushOnPageUnload();
     };
 
@@ -155,8 +157,17 @@ export const AppShell: React.FC = () => {
               new CustomEvent('kuro:save-playback-before-close')
             );
             await Promise.race([
-              SyncManager.flushBeforeClose().catch(() => {}),
+              Promise.allSettled([
+                DownloadService.pauseForAppClose().finally(() =>
+                  flushStorageBridge()
+                ),
+                SyncManager.flushBeforeClose(),
+              ]),
               new Promise((resolve) => setTimeout(resolve, 1400)),
+            ]);
+            await Promise.race([
+              flushStorageBridge().catch(() => {}),
+              new Promise((resolve) => setTimeout(resolve, 250)),
             ]);
             try {
               await invoke('confirm_app_close');
@@ -379,7 +390,29 @@ export const AppShell: React.FC = () => {
 
   const isHomeVisible = currentRoute.name === 'home';
   const isPlayerRoute = currentRoute.name === 'player';
-  const isAnimeRoute = currentRoute.name === 'anime';
+  const homePaneRef = React.useRef<HTMLElement>(null);
+  const homeScrollTopRef = React.useRef(0);
+  const isHomeVisibleRef = React.useRef(isHomeVisible);
+  isHomeVisibleRef.current = isHomeVisible;
+
+  React.useLayoutEffect(() => {
+    if (!isHomeVisible) return;
+    const el = homePaneRef.current;
+    if (!el) return;
+    if (el.scrollTop !== homeScrollTopRef.current) {
+      // Force synchronous reflow so WebKitGTK applies the new layout box before restoring scrollTop
+      void el.offsetHeight;
+      el.scrollTop = homeScrollTopRef.current;
+    }
+  }, [isHomeVisible]);
+
+  const handleResetHomeScroll = React.useCallback(() => {
+    homeScrollTopRef.current = 0;
+    if (homePaneRef.current) {
+      homePaneRef.current.scrollTop = 0;
+    }
+  }, []);
+
   const hasPendingUpdate = Boolean(
     pendingUpdate?.isUpdateAvailable && pendingUpdate.manifest
   );
@@ -423,57 +456,50 @@ export const AppShell: React.FC = () => {
         />
       )}
 
-      <main
-        className={styles.main}
-        style={
-          isPlayerRoute
-            ? { padding: 0, overflow: 'hidden' }
-            : isAnimeRoute
-              ? { overflow: 'hidden' }
-              : undefined
-        }
-      >
+      <main className={styles.main}>
         {/* HOME kept mounted so search state persists across detail/subpage navigation */}
         <section
+          ref={homePaneRef}
           aria-label="HOME"
           className={styles.tabPane}
           style={{ display: isHomeVisible ? 'flex' : 'none' }}
+          onScroll={(e) => {
+            if (isHomeVisibleRef.current) {
+              homeScrollTopRef.current = e.currentTarget.scrollTop;
+            }
+          }}
         >
           <HomeView
             searchTriggerToken={searchTriggerToken}
             searchInputRef={searchInputRef}
+            onResetScroll={handleResetHomeScroll}
           />
         </section>
 
         {currentRoute.name === 'favorites' && (
-          <section aria-label="PREFERITI" className={styles.tabPane}>
+          <section key="favorites" aria-label="PREFERITI" className={styles.tabPaneFixed}>
             <FavoritesView />
           </section>
         )}
 
         {currentRoute.name === 'history' && (
-          <section aria-label="CRONOLOGIA" className={styles.tabPane}>
+          <section key="history" aria-label="CRONOLOGIA" className={styles.tabPaneFixed}>
             <HistoryView />
           </section>
         )}
 
         {currentRoute.name === 'explore' && (
-          <section aria-label="PALINSESTO" className={styles.tabPane}>
+          <section key="explore" aria-label="PALINSESTO" className={styles.tabPane}>
             <ExploreView />
           </section>
         )}
 
         {currentRoute.name === 'anime' && (
           <section
+            key="anime"
             aria-label="DETTAGLIO ANIME"
-            className={styles.tabPane}
-            style={{
-              padding: 0,
-              height: '100%',
-              minHeight: 0,
-              overflow: 'hidden',
-              flex: '1 1 0%',
-            }}
+            className={styles.tabPaneFixed}
+            style={{ padding: 0 }}
           >
             <AnimeDetailView
               animeId={currentRoute.animeId}
@@ -537,9 +563,10 @@ export const AppShell: React.FC = () => {
 
         {currentRoute.name === 'player' && (
           <section
+            key="player"
             aria-label="VIDEO PLAYER"
-            className={styles.tabPane}
-            style={{ padding: 0, height: '100%' }}
+            className={styles.tabPaneFixed}
+            style={{ padding: 0 }}
           >
             <VideoPlayerView
               animeId={currentRoute.animeId}
@@ -557,19 +584,19 @@ export const AppShell: React.FC = () => {
         )}
 
         {currentRoute.name === 'downloads' && (
-          <section aria-label="SCARICATI" className={styles.tabPane}>
+          <section key="downloads" aria-label="SCARICATI" className={styles.tabPaneFixed}>
             <DownloadsView onBack={goBack} />
           </section>
         )}
 
         {currentRoute.name === 'mal' && (
-          <section aria-label="MYANIMELIST" className={styles.tabPane}>
+          <section key="mal" aria-label="MYANIMELIST" className={styles.tabPaneFixed}>
             <MalView />
           </section>
         )}
 
         {currentRoute.name === 'settings' && (
-          <div className={styles.tabPane}>
+          <div key="settings" className={styles.tabPane}>
             <SettingsHubView
               onOpenSubpage={(subpage) => navigate({ name: 'settings-subpage', subpage })}
               onOpenMal={() => navigate({ name: 'mal' })}
@@ -581,21 +608,21 @@ export const AppShell: React.FC = () => {
 
         {currentRoute.name === 'settings-subpage' &&
           currentRoute.subpage === 'appearance' && (
-            <div className={styles.tabPane}>
+            <div key="settings-appearance" className={styles.tabPane}>
               <AppearanceSettingsView onBack={goBack} />
             </div>
           )}
 
         {currentRoute.name === 'settings-subpage' &&
           currentRoute.subpage === 'playback' && (
-            <div className={styles.tabPane}>
+            <div key="settings-playback" className={styles.tabPane}>
               <PlaybackSettingsView onBack={goBack} />
             </div>
           )}
 
         {currentRoute.name === 'settings-subpage' &&
           currentRoute.subpage === 'sync' && (
-            <div className={styles.tabPane}>
+            <div key="settings-sync" className={styles.tabPane}>
               <SyncSettingsPageView
                 onBack={goBack}
                 onOpenDevicesScreen={() =>
@@ -608,7 +635,7 @@ export const AppShell: React.FC = () => {
 
         {currentRoute.name === 'settings-subpage' &&
           currentRoute.subpage === 'devices' && (
-            <div className={styles.tabPane}>
+            <div key="settings-devices" className={styles.tabPane}>
               {syncStatus.isConnected ? (
                 <section aria-label="GESTIONE ACCESSI" className={settingsStyles.pageContainer}>
                   <SettingsHeader
@@ -632,7 +659,7 @@ export const AppShell: React.FC = () => {
 
         {currentRoute.name === 'settings-subpage' &&
           currentRoute.subpage === 'downloads' && (
-            <div className={styles.tabPane}>
+            <div key="settings-downloads" className={styles.tabPane}>
               <DownloadsSettingsView
                 onBack={goBack}
                 onOpenDownloadsScreen={() => navigate({ name: 'downloads' })}
@@ -642,21 +669,21 @@ export const AppShell: React.FC = () => {
 
         {currentRoute.name === 'settings-subpage' &&
           currentRoute.subpage === 'source' && (
-            <div className={styles.tabPane}>
+            <div key="settings-source" className={styles.tabPane}>
               <SourceSettingsView onBack={goBack} />
             </div>
           )}
 
         {currentRoute.name === 'settings-subpage' &&
           currentRoute.subpage === 'history' && (
-            <div className={styles.tabPane}>
+            <div key="settings-history" className={styles.tabPane}>
               <HistorySettingsView onBack={goBack} />
             </div>
           )}
 
         {currentRoute.name === 'settings-subpage' &&
           currentRoute.subpage === 'about' && (
-            <div className={styles.tabPane}>
+            <div key="settings-about" className={styles.tabPane}>
               <AboutSettingsView
                 onBack={goBack}
                 autoStartInstall={autoStartOtaInstall}
