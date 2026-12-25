@@ -6,16 +6,19 @@ import {
   type UseQueryResult,
 } from '@tanstack/react-query';
 import type {
+  AnimeComment,
+  AnimeCommentInfo,
   AnimeDetail,
   AnimeHomePage,
   AnimeItem,
   AniSkipResult,
+  CommentScope,
   DirectVideoSource,
   Episode,
   SchedulePageData,
   SearchFilter,
 } from '@/types';
-import { AnimeWorldScraper, scraperConfig } from '../scraper';
+import { AnimeWorldScraper, isCommentAuthError, scraperConfig } from '../scraper';
 import type { SearchResult } from '../scraper/parsers/search.parser';
 import {
   AppStorage,
@@ -68,6 +71,19 @@ export const animeQueryKeys = {
   latest: (page = 1) => [...animeQueryKeys.all, 'latest', page] as const,
   upcoming: (page = 1) => [...animeQueryKeys.all, 'upcoming', page] as const,
   detail: (id: string) => [...animeQueryKeys.all, 'detail', id] as const,
+  comments: (
+    animeId: string,
+    scope: CommentScope,
+    episodeCommentId?: string | null,
+    episodeNumber?: number | null
+  ) =>
+    [
+      ...animeQueryKeys.all,
+      'comments',
+      animeId,
+      scope,
+      scope === 'episode' ? (episodeCommentId || `ep-${episodeNumber ?? ''}`) : null,
+    ] as const,
   search: (filter: SearchFilter | string) =>
     [...animeQueryKeys.all, 'search', filter] as const,
   video: (episodeDataId: string, serverId = '9') =>
@@ -302,6 +318,158 @@ export function useAnimeLatest(page = 1): UseQueryResult<AnimeItem[], Error> {
 export function useAnimeDetail(id: string): UseQueryResult<AnimeDetail, Error> {
   const client = useQueryClient();
   return useQuery(animeDetailQueryOptions(id, client));
+}
+
+export function resolveEpisodeCommentId(
+  detail: AnimeDetail | null | undefined,
+  episodeNumber?: number | null,
+  preferredCommentId?: string | null
+): string | undefined {
+  const cleanPreferred = preferredCommentId?.trim();
+  if (cleanPreferred) return cleanPreferred;
+  if (!detail || typeof episodeNumber !== 'number') return undefined;
+
+  const fromPrimary = detail.episodes?.find(
+    (ep) => ep.number === episodeNumber && ep.commentId?.trim()
+  );
+  if (fromPrimary?.commentId?.trim()) return fromPrimary.commentId.trim();
+
+  for (const srv of detail.servers || detail.serverList || []) {
+    const match = srv.episodes?.find(
+      (ep) => ep.number === episodeNumber && ep.commentId?.trim()
+    );
+    if (match?.commentId?.trim()) return match.commentId.trim();
+  }
+
+  return undefined;
+}
+
+export interface AnimeCommentsQueryParams {
+  animeId: string;
+  scope: CommentScope;
+  episodeNumber?: number | null;
+  episodeCommentId?: string | null;
+  commentInfo?: AnimeCommentInfo | null;
+  enabled?: boolean;
+}
+
+export const animeCommentsQueryOptions = (
+  params: Omit<AnimeCommentsQueryParams, 'enabled'>,
+  client?: QueryClient
+) =>
+  queryOptions({
+    queryKey: animeQueryKeys.comments(
+      params.animeId,
+      params.scope,
+      params.episodeCommentId,
+      params.episodeNumber
+    ),
+    queryFn: async ({ signal }): Promise<AnimeComment[]> => {
+      const { animeId, scope, episodeNumber } = params;
+      if (!animeId || !animeId.trim()) {
+        throw new Error('ID anime non specificato');
+      }
+
+      const fetchFreshDetail = async (): Promise<AnimeDetail> => {
+        if (client) {
+          return client.fetchQuery({
+            ...animeDetailQueryOptions(animeId, client),
+            staleTime: 0,
+          });
+        }
+        return AnimeWorldScraper.getAnimeDetail(animeId);
+      };
+
+      const cachedDetail = client?.getQueryData<AnimeDetail>(
+        animeQueryKeys.detail(animeId)
+      );
+
+      let effectiveCommentInfo = params.commentInfo ?? cachedDetail?.commentInfo ?? null;
+      let effectiveEpisodeCommentId =
+        scope === 'episode'
+          ? resolveEpisodeCommentId(
+              cachedDetail,
+              episodeNumber,
+              params.episodeCommentId
+            )
+          : undefined;
+
+      // Lazy refresh if detail was loaded from placeholder/offline cache or fast-path player
+      if (
+        !effectiveCommentInfo?.token ||
+        !effectiveCommentInfo.commentId ||
+        (scope === 'episode' && !effectiveEpisodeCommentId)
+      ) {
+        const refreshed = await fetchFreshDetail();
+        effectiveCommentInfo = refreshed.commentInfo ?? null;
+        if (scope === 'episode') {
+          effectiveEpisodeCommentId = resolveEpisodeCommentId(
+            refreshed,
+            episodeNumber,
+            params.episodeCommentId
+          );
+        }
+      }
+
+      if (!effectiveCommentInfo?.token || !effectiveCommentInfo.commentId) {
+        throw new Error('COMMENTI NON DISPONIBILI PER QUESTO ANIME.');
+      }
+
+      if (scope === 'episode' && !effectiveEpisodeCommentId) {
+        throw new Error('ID COMMENTI EPISODIO NON DISPONIBILE.');
+      }
+
+      try {
+        return await AnimeWorldScraper.getComments({
+          commentInfo: effectiveCommentInfo,
+          scope,
+          episodeCommentId: effectiveEpisodeCommentId,
+          signal,
+        });
+      } catch (err) {
+        if (isCommentAuthError(err) && !signal?.aborted) {
+          const refreshed = await fetchFreshDetail();
+          const retryInfo = refreshed.commentInfo;
+          const retryEpId =
+            scope === 'episode'
+              ? resolveEpisodeCommentId(
+                  refreshed,
+                  episodeNumber,
+                  params.episodeCommentId
+                )
+              : undefined;
+
+          if (!retryInfo?.token || !retryInfo.commentId) {
+            throw err;
+          }
+          if (scope === 'episode' && !retryEpId) {
+            throw new Error('ID COMMENTI EPISODIO NON DISPONIBILE.');
+          }
+          return AnimeWorldScraper.getComments({
+            commentInfo: retryInfo,
+            scope,
+            episodeCommentId: retryEpId,
+            signal,
+          });
+        }
+        throw err;
+      }
+    },
+    enabled: Boolean(params.animeId && params.animeId.trim().length > 0),
+    staleTime: 2 * 60 * 1000,
+    gcTime: 10 * 60 * 1000,
+    retry: (failureCount, err) => !isCommentAuthError(err) && failureCount < 1,
+  });
+
+export function useAnimeComments(
+  params: AnimeCommentsQueryParams
+): UseQueryResult<AnimeComment[], Error> {
+  const client = useQueryClient();
+  const { enabled = true, ...queryParams } = params;
+  return useQuery({
+    ...animeCommentsQueryOptions(queryParams, client),
+    enabled: Boolean(enabled && queryParams.animeId?.trim()),
+  });
 }
 
 export function useAnimeSearch(

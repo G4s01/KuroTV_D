@@ -1,3 +1,5 @@
+import type { AnimeCommentInfo } from './comment';
+
 export interface AnimeItem {
   id: string;
   title: string;
@@ -69,11 +71,7 @@ export interface AnimeDetail extends AnimeItem {
   myanimelistLink?: string;
   trailer?: string;
   trailerUrl?: string;
-  commentInfo?: {
-    token: string;
-    commentId: string;
-    referer: string;
-  };
+  commentInfo?: AnimeCommentInfo;
 }
 
 export interface SearchFilter {

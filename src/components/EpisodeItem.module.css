@@ -76,6 +76,34 @@
   background: rgba(0, 0, 0, 0.8);
 }
 
+.gridCommentsBtn {
+  position: absolute;
+  bottom: 5px;
+  right: 3px;
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.55);
+  color: var(--kuro-text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 120ms ease, color 120ms ease, background 120ms ease;
+}
+
+.gridCard:hover .gridCommentsBtn,
+.gridCommentsBtn:focus-visible {
+  opacity: 1;
+}
+
+.gridCommentsBtn:hover {
+  color: var(--kuro-text);
+  background: rgba(0, 0, 0, 0.85);
+}
+
 .gridProgressTrack {
   position: absolute;
   left: 0;
@@ -194,7 +222,8 @@
   height: 100%;
 }
 
-.listDownloadBtn {
+.listDownloadBtn,
+.listCommentsBtn {
   width: 34px;
   height: 34px;
   border-radius: 8px;
@@ -207,7 +236,9 @@
   cursor: pointer;
 }
 
-.listDownloadBtn:hover {
+.listDownloadBtn:hover,
+.listCommentsBtn:hover,
+.listCommentsBtn:focus-visible {
   border-color: var(--kuro-primary);
 }
 

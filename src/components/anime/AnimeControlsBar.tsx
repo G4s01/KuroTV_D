@@ -1,5 +1,11 @@
 import React from 'react';
-import { ChevronDown, Download, LayoutGrid, List } from 'lucide-react';
+import {
+  ChevronDown,
+  Download,
+  LayoutGrid,
+  List,
+  MessageSquare,
+} from 'lucide-react';
 import { getContrastTextColor, useTheme } from '@/theme';
 import styles from './anime.module.css';
 
@@ -11,6 +17,7 @@ export interface AnimeControlsBarProps {
   onOpenBatches: () => void;
   onChangeViewMode: (mode: 'grid' | 'list') => void;
   onDownloadSeries?: () => void;
+  onOpenComments?: () => void;
 }
 
 export const AnimeControlsBar: React.FC<AnimeControlsBarProps> = ({
@@ -21,6 +28,7 @@ export const AnimeControlsBar: React.FC<AnimeControlsBarProps> = ({
   onOpenBatches,
   onChangeViewMode,
   onDownloadSeries,
+  onOpenComments,
 }) => {
   const { theme } = useTheme();
   const primaryContrast = getContrastTextColor(theme.colors.primary);
@@ -30,6 +38,18 @@ export const AnimeControlsBar: React.FC<AnimeControlsBarProps> = ({
       <h2 className={styles.sectionHeading}>PUNTATE ({totalEpisodes})</h2>
 
       <div className={styles.controlsRight}>
+        {onOpenComments && (
+          <button
+            type="button"
+            className={styles.downloadSeriesBtn}
+            onClick={onOpenComments}
+            data-testid="anime-series-comments-btn"
+          >
+            <MessageSquare size={14} aria-hidden="true" />
+            <span>COMMENTI</span>
+          </button>
+        )}
+
         {onDownloadSeries && (
           <button
             type="button"

@@ -1,16 +1,19 @@
 import type {
+  AnimeComment,
   AnimeDetail,
   AnimeHomePage,
   AnimeItem,
   DirectVideoSource,
   Episode,
   EpisodeInfoApiResponse,
+  FetchCommentsParams,
   SchedulePageData,
   ScraperConfig,
   SearchFilter,
 } from '@/types';
 import { scraperConfig } from './config';
 import { defaultHttpClient, HttpClient } from './http-client';
+import { CommentAuthError, parseCommentsHtml } from './parsers/comments.parser';
 import { parseDetailPage } from './parsers/detail.parser';
 import { parseHomePage } from './parsers/home.parser';
 import { parseSchedulePage } from './parsers/schedule.parser';
@@ -132,10 +135,18 @@ export class AnimeWorldScraperService {
       targetUrl = resolveUrl(cleanPath, endpoints.sitePrefixNoS);
     }
 
-    const html = await this.httpClient.getPage(targetUrl);
+    const response = await this.httpClient.get<string>(targetUrl, {
+      responseType: 'text',
+    });
+    const html = response.data;
+    const effectiveUrl = response.finalUrl || targetUrl;
     const detail = parseDetailPage(html, targetUrl, endpoints.sitePrefixNoS);
     if (!detail) {
       throw new Error(`[AnimeWorldScraper] Failed to parse anime detail from: ${targetUrl}`);
+    }
+    // Keep resolved mirror URL (e.g. .so -> .ac) so CSRF POSTs for comments hit the right origin
+    if (detail.commentInfo && effectiveUrl) {
+      detail.commentInfo.referer = effectiveUrl;
     }
 
     if (
@@ -152,6 +163,66 @@ export class AnimeWorldScraperService {
     }
 
     return detail;
+  }
+
+  public async getComments(params: FetchCommentsParams): Promise<AnimeComment[]> {
+    const { commentInfo, scope, episodeCommentId, signal } = params;
+    const cleanToken = commentInfo?.token?.trim() || '';
+    const cleanAnimeCommentId = commentInfo?.commentId?.trim() || '';
+    const cleanEpisodeCommentId = episodeCommentId?.trim() || '';
+
+    if (!cleanToken || !cleanAnimeCommentId) {
+      throw new CommentAuthError('Token o ID commenti anime mancante.');
+    }
+    if (scope === 'episode' && !cleanEpisodeCommentId) {
+      throw new Error(
+        '[AnimeWorldScraper] getComments: episodeCommentId is required for episode scope'
+      );
+    }
+
+    const endpoints = scraperConfig.getEndpoints();
+    let origin = endpoints.sitePrefixNoS;
+    if (commentInfo.referer) {
+      try {
+        const parsed = new URL(commentInfo.referer);
+        if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+          origin = parsed.origin;
+        }
+      } catch {
+        // Fallback to configured site origin
+      }
+    }
+
+    const pathSegments = [encodeURIComponent(cleanAnimeCommentId)];
+    if (scope === 'episode') {
+      pathSegments.push(encodeURIComponent(cleanEpisodeCommentId));
+    }
+
+    const url = `${origin}/api/comments/anime/get/${pathSegments.join('/')}`;
+    const referer = commentInfo.referer || `${origin}/`;
+
+    let res;
+    try {
+      res = await this.httpClient.post<string>(url, '', {
+        responseType: 'text',
+        signal,
+        headers: {
+          'CSRF-Token': cleanToken,
+          'X-Requested-With': 'XMLHttpRequest',
+          'Content-Type': 'application/x-www-form-urlencoded',
+          Referer: referer,
+          Origin: origin,
+        },
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/\bHTTP\s+(401|403|419)\b/i.test(msg)) {
+        throw new CommentAuthError(`Errore autorizzazione commenti (${msg})`);
+      }
+      throw err;
+    }
+
+    return parseCommentsHtml(res.data, origin);
   }
 
   public async resolveEpisodeVideo(

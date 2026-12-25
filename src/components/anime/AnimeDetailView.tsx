@@ -12,6 +12,7 @@ import {
   BatchBottomSheet,
   type EpisodeBatch,
 } from '@/components/BatchBottomSheet';
+import { CommentsDrawer } from '@/components/comments';
 import { ConfirmModal } from '@/components/ConfirmModal';
 import { EpisodeItem } from '@/components/EpisodeItem';
 import { AnimeDetailScreenSkeleton } from '@/components/skeleton';
@@ -21,7 +22,7 @@ import { animeDetailQueryOptions } from '@/services/queries';
 import { AppStorage } from '@/services/storage';
 import { buildAnimeShareUrl } from '@/services/sync/deep-link';
 import { getContrastTextColor, useTheme } from '@/theme';
-import type { AnimeDetail, AnimeItem, Episode } from '@/types';
+import type { AnimeDetail, AnimeItem, CommentScope, Episode } from '@/types';
 import { AnimeControlsBar } from './AnimeControlsBar';
 import {
   getAnimeDetailDownloadAdapter,
@@ -114,6 +115,11 @@ export const AnimeDetailView: React.FC<AnimeDetailViewProps> = ({
     episode: Episode;
   } | null>(null);
   const [shareCopied, setShareCopied] = React.useState(false);
+  const [commentsState, setCommentsState] = React.useState<{
+    open: boolean;
+    scope: CommentScope;
+    episode: Episode | null;
+  }>({ open: false, scope: 'anime', episode: null });
   const [, setDownloadTick] = React.useState(0);
 
   const handledDeepLinkRef = React.useRef<string | null>(null);
@@ -123,6 +129,7 @@ export const AnimeDetailView: React.FC<AnimeDetailViewProps> = ({
     setIsFavorite(AppStorage.isFavorite(animeId));
     setSelectedBatchId('');
     setPendingSingleDownload(null);
+    setCommentsState({ open: false, scope: 'anime', episode: null });
     if (scrollAreaRef.current) scrollAreaRef.current.scrollTop = 0;
     if (masterPaneRef.current) masterPaneRef.current.scrollTop = 0;
     if (detailPaneRef.current) detailPaneRef.current.scrollTop = 0;
@@ -431,6 +438,13 @@ export const AnimeDetailView: React.FC<AnimeDetailViewProps> = ({
             ? () => downloadAdapter.onOpenSeriesDownload?.(anime)
             : undefined
         }
+        onOpenComments={() =>
+          setCommentsState({
+            open: true,
+            scope: 'anime',
+            episode: playTarget?.episode ?? activeEpisodes[0] ?? null,
+          })
+        }
       />
 
       {displayedEpisodes.length === 0 ? (
@@ -522,6 +536,13 @@ export const AnimeDetailView: React.FC<AnimeDetailViewProps> = ({
                                     )
                                 : undefined
                             }
+                            onCommentsPress={(episode) =>
+                              setCommentsState({
+                                open: true,
+                                scope: 'episode',
+                                episode,
+                              })
+                            }
                           />
                         );
                       })}
@@ -582,6 +603,13 @@ export const AnimeDetailView: React.FC<AnimeDetailViewProps> = ({
                                   episode
                                 )
                             : undefined
+                        }
+                        onCommentsPress={(episode) =>
+                          setCommentsState({
+                            open: true,
+                            scope: 'episode',
+                            episode,
+                          })
                         }
                       />
                     );
@@ -749,6 +777,26 @@ export const AnimeDetailView: React.FC<AnimeDetailViewProps> = ({
             selectedServerId
           );
         }}
+      />
+
+      <CommentsDrawer
+        isVisible={commentsState.open}
+        onClose={() =>
+          setCommentsState((prev) => ({ ...prev, open: false }))
+        }
+        animeId={anime.id}
+        animeTitle={anime.title}
+        animeCommentInfo={anime.commentInfo}
+        initialScope={commentsState.scope}
+        episode={commentsState.episode}
+        episodes={activeEpisodes}
+        onSelectEpisode={(nextEp) =>
+          setCommentsState((prev) => ({
+            ...prev,
+            scope: 'episode',
+            episode: nextEp,
+          }))
+        }
       />
 
       <ConfirmModal

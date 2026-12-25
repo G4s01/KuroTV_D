@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { AniSkipButton } from '@/components/AniSkipButton';
+import { CommentsDrawer } from '@/components/comments';
 import { ServerBottomSheet } from '@/components/ServerBottomSheet';
 import { useRouter } from '@/router';
 import {
@@ -138,6 +139,7 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
   const [isOptionsOpen, setIsOptionsOpen] = React.useState(false);
   const [isEpisodesOpen, setIsEpisodesOpen] = React.useState(false);
   const [isInfoOpen, setIsInfoOpen] = React.useState(false);
+  const [isCommentsOpen, setIsCommentsOpen] = React.useState(false);
 
   const [aniSkipOverlay, setAniSkipOverlay] = React.useState<AniSkipOverlayState>({
     primarySkip: null,
@@ -186,7 +188,8 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
     timer: null,
   });
 
-  const isAnyModalOpen = isOptionsOpen || isEpisodesOpen || isInfoOpen;
+  const isAnyModalOpen =
+    isOptionsOpen || isEpisodesOpen || isInfoOpen || isCommentsOpen;
 
   const canHideControlsImmediately =
     !isScrubbing &&
@@ -247,6 +250,16 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
       episodesList.find((e) => e.number === episodeNumber || e.id === episodeId) ||
       null,
     [episodesList, episodeNumber, episodeId]
+  );
+
+  const commentsEpisodeObj = React.useMemo<Episode>(
+    () =>
+      currentEpisodeObj ?? {
+        id: episodeId,
+        number: episodeNumber,
+        dataId: episodeDataId,
+      },
+    [currentEpisodeObj, episodeId, episodeNumber, episodeDataId]
   );
 
   const { prevEpisode, nextEpisode } = React.useMemo(() => {
@@ -394,6 +407,7 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
     isMainMediaReadyRef.current = false;
     isSeekingRef.current = false;
     setIsMainMediaReady(false);
+    setIsCommentsOpen(false);
 
     const saved = AppStorage.getWatchProgress(animeId, episodeNumber);
     pendingResumePositionRef.current =
@@ -999,6 +1013,9 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
       } else if (key === 'f') {
         e.preventDefault();
         void handleToggleFullscreen();
+      } else if (key === 'c') {
+        e.preventDefault();
+        setIsCommentsOpen(true);
       } else if (key === 'n' && nextEpisode) {
         e.preventDefault();
         navigateToEpisode(nextEpisode);
@@ -1470,6 +1487,7 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
             onStartPiP={() => void handleTogglePip()}
             onOpenOptions={() => setIsOptionsOpen(true)}
             onOpenInfo={() => setIsInfoOpen(true)}
+            onOpenComments={() => setIsCommentsOpen(true)}
             onOpenSeriesDetail={handleOpenSeriesDetail}
             onOpenExternalPlayer={() => void handleOpenExternal('auto')}
             onPointerEnter={handleControlsPointerEnter}
@@ -1608,6 +1626,16 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
         genres={animeDetail?.genres}
         status={animeDetail?.status}
         releaseYear={animeDetail?.releaseYear}
+      />
+
+      <CommentsDrawer
+        isVisible={isCommentsOpen}
+        onClose={() => setIsCommentsOpen(false)}
+        animeId={animeId}
+        animeTitle={animeDetail?.title || animeTitle}
+        animeCommentInfo={animeDetail?.commentInfo}
+        initialScope="episode"
+        episode={commentsEpisodeObj}
       />
     </div>
   );

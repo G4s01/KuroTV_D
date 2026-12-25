@@ -228,8 +228,9 @@ export const AppShell: React.FC = () => {
 
       const hasOpenDialog =
         Boolean(pendingSyncDeepLink || railConnectOpen || railProfileOpen || deepLinkTvCode) ||
-        Boolean(pendingUpdate?.isUpdateAvailable && pendingUpdate.manifest && !isUpdateDismissed);
-      if (e.key === 'Escape' && !hasOpenDialog && canGoBack) {
+        Boolean(pendingUpdate?.isUpdateAvailable && pendingUpdate.manifest && !isUpdateDismissed) ||
+        Boolean(typeof document !== 'undefined' && document.querySelector('dialog[open]'));
+      if (e.key === 'Escape' && !e.defaultPrevented && !hasOpenDialog && canGoBack) {
         goBack();
       }
     };

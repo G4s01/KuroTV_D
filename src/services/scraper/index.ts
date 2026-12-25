@@ -4,6 +4,7 @@ export * from './http-client';
 export * from './utils';
 export * from './parsers/home.parser';
 export * from './parsers/detail.parser';
+export * from './parsers/comments.parser';
 export * from './parsers/search.parser';
 export * from './parsers/schedule.parser';
 export * from './parsers/video.parser';

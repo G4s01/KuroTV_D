@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   ExternalLink,
   Info,
+  MessageSquare,
   PictureInPicture2,
   SlidersHorizontal,
   Tv,
@@ -17,6 +18,7 @@ export interface PlayerHeaderProps {
   onStartPiP: () => void;
   onOpenOptions: () => void;
   onOpenInfo?: () => void;
+  onOpenComments?: () => void;
   onOpenSeriesDetail?: () => void;
   onOpenExternalPlayer?: () => void;
   onPointerEnter?: () => void;
@@ -31,6 +33,7 @@ export const PlayerHeader = React.memo<PlayerHeaderProps>(function PlayerHeader(
   onStartPiP,
   onOpenOptions,
   onOpenInfo,
+  onOpenComments,
   onOpenSeriesDetail,
   onOpenExternalPlayer,
   onPointerEnter,
@@ -85,6 +88,19 @@ export const PlayerHeader = React.memo<PlayerHeaderProps>(function PlayerHeader(
             title="APRI IN PLAYER ESTERNO (MPV / VLC)"
           >
             <ExternalLink size={18} aria-hidden="true" />
+          </button>
+        )}
+
+        {onOpenComments && (
+          <button
+            type="button"
+            className={styles.osdCircleBtn}
+            onClick={onOpenComments}
+            aria-label="COMMENTI EPISODIO E ANIME"
+            title="COMMENTI (C)"
+            data-testid="player-comments-btn"
+          >
+            <MessageSquare size={18} aria-hidden="true" />
           </button>
         )}
 

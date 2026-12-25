@@ -6,6 +6,7 @@ import {
   Clock,
   Download,
   Loader2,
+  MessageSquare,
   Play,
   X,
 } from 'lucide-react';
@@ -29,6 +30,7 @@ export interface EpisodeItemProps {
   downloadProgress?: number;
   onPress: (episode: Episode) => void;
   onDownloadPress?: (episode: Episode) => void;
+  onCommentsPress?: (episode: Episode) => void;
 }
 
 function renderDownloadIcon(
@@ -81,6 +83,7 @@ export const EpisodeItem: React.FC<EpisodeItemProps> = React.memo(
     downloadProgress,
     onPress,
     onDownloadPress,
+    onCommentsPress,
   }) => {
     const { theme } = useTheme();
     const clampedProgress = Math.max(0, Math.min(100, Math.round(progressPercent)));
@@ -102,6 +105,13 @@ export const EpisodeItem: React.FC<EpisodeItemProps> = React.memo(
       event.stopPropagation();
       onDownloadPress?.(episode);
     };
+
+    const handleCommentsClick = (event: React.MouseEvent) => {
+      event.stopPropagation();
+      onCommentsPress?.(episode);
+    };
+
+    const commentsActionLabel = `COMMENTI EPISODIO ${episode.number}`;
 
     if (variant === 'list') {
       return (
@@ -186,6 +196,20 @@ export const EpisodeItem: React.FC<EpisodeItemProps> = React.memo(
               </div>
             )}
 
+            {onCommentsPress && (
+              <button
+                type="button"
+                className={styles.listCommentsBtn}
+                onClick={handleCommentsClick}
+                onKeyDown={(e) => e.stopPropagation()}
+                title={commentsActionLabel}
+                aria-label={commentsActionLabel}
+                data-testid={`episode-comments-btn-${episode.number}`}
+              >
+                <MessageSquare size={15} aria-hidden="true" />
+              </button>
+            )}
+
             {showDownloadButton && (
               <button
                 type="button"
@@ -264,6 +288,20 @@ export const EpisodeItem: React.FC<EpisodeItemProps> = React.memo(
               style={{ color: isCurrent ? primaryContrast : '#34d399' }}
             />
           </span>
+        )}
+
+        {onCommentsPress && (
+          <button
+            type="button"
+            className={styles.gridCommentsBtn}
+            onClick={handleCommentsClick}
+            onKeyDown={(e) => e.stopPropagation()}
+            title={commentsActionLabel}
+            aria-label={commentsActionLabel}
+            data-testid={`episode-comments-btn-${episode.number}`}
+          >
+            <MessageSquare size={12} aria-hidden="true" />
+          </button>
         )}
 
         <span className={styles.gridNumber}>{episode.number}</span>

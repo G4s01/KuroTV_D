@@ -8,6 +8,7 @@ export * from './AniSkipButton';
 export * from './ServerBottomSheet';
 export * from './EpisodeItem';
 export * from './BatchBottomSheet';
+export * from './comments';
 export * from './AppShell';
 export * from './skeleton';
 export * from './home';
