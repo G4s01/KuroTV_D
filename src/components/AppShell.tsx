@@ -462,7 +462,7 @@ export const AppShell: React.FC = () => {
         <section
           ref={homePaneRef}
           aria-label="HOME"
-          className={styles.tabPane}
+          className={`${styles.tabPane} ${styles.tabPaneHome}`}
           style={{ display: isHomeVisible ? 'flex' : 'none' }}
           onScroll={(e) => {
             if (isHomeVisibleRef.current) {
