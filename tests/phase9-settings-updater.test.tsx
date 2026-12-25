@@ -92,7 +92,7 @@ describe('Phase 9 — UpdaterService & Read-Only /desktop/ Enforcement', () => {
 
     UpdaterService.setTransportForTesting({
       checkNative: async () => ({
-        version: '0.2.0',
+        version: '9.9.0',
         currentVersion: CURRENT_CHANGELOG.version,
         body: 'Nuove Impostazioni Hub & Spoke',
         date: '2026-12-20T12:00:00Z',
@@ -102,7 +102,7 @@ describe('Phase 9 — UpdaterService & Read-Only /desktop/ Enforcement', () => {
 
     const result = await UpdaterService.checkForUpdates();
     expect(result.isUpdateAvailable).toBe(true);
-    expect(result.manifest?.version).toBe('0.2.0');
+    expect(result.manifest?.version).toBe('9.9.0');
     expect(result.canAutoInstall).toBe(true);
 
     const progressEvents: number[] = [];
