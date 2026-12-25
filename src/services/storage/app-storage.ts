@@ -27,6 +27,7 @@ export const StorageKeys = {
   EXTERNAL_PLAYER: 'player.externalPlayer',
   UPDATE_MANIFEST_URL: 'settings.updateManifestUrl',
   THEME_FAMILY: 'settings.themeFamily',
+  THEME_PRESET_ID: 'settings.themePresetId',
   PIKACHU_MODE: 'settings.pikachuMode',
   ORCHID_MODE: 'settings.orchidMode',
   RAINBOW_MODE: 'settings.rainbowMode',
@@ -90,6 +91,7 @@ export function normalizePlayerTapDelayMs(value: unknown): PlayerTapDelayMs {
 export interface AppSettings {
   themeMode: ThemeMode;
   themeFamily?: ThemeFamily;
+  themePresetId?: string;
   pikachuMode?: PikachuMode;
   orchidMode?: OrchidMode;
   rainbowMode?: RainbowMode;
@@ -467,6 +469,13 @@ export const AppStorage = {
 
     if (normalizedPartial.themeMode) {
       AppStorage.setString(StorageKeys.THEME_MODE, normalizedPartial.themeMode);
+    }
+    if (normalizedPartial.themePresetId === '') {
+      delete updated.themePresetId;
+      AppStorage.remove(StorageKeys.THEME_PRESET_ID);
+      AppStorage.setObject(StorageKeys.APP_SETTINGS, updated);
+    } else if (typeof normalizedPartial.themePresetId === 'string') {
+      AppStorage.setString(StorageKeys.THEME_PRESET_ID, normalizedPartial.themePresetId);
     }
     if (normalizedPartial.customColors) {
       AppStorage.setObject(StorageKeys.CUSTOM_THEME_COLORS, normalizedPartial.customColors);

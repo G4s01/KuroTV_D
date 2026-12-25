@@ -5,6 +5,12 @@ export type DownloadStatus =
   | 'completed'
   | 'error';
 
+export type DownloadSizeProbeStatus =
+  | 'idle'
+  | 'probing'
+  | 'known'
+  | 'unavailable';
+
 export interface DownloadItem {
   id: string; // `${animeId}-ep-${episodeNumber}`
   animeId: string;
@@ -20,6 +26,8 @@ export interface DownloadItem {
   downloadedBytes: number;
   progress: number; // 0 - 100
   status: DownloadStatus;
+  sizeProbeStatus?: DownloadSizeProbeStatus;
+  speedBytesPerSec?: number;
   error?: string;
   createdAt: number;
   completedAt?: number;
@@ -28,6 +36,7 @@ export interface DownloadItem {
 export interface DownloadSettings {
   customDirectoryUri: string | null; // null = app_data_dir/downloads
   wifiOnly: boolean;
+  confirmSingleEpisodeDownload: boolean;
 }
 
 export interface DownloadedAnimeGroup {

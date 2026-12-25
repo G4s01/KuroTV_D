@@ -15,6 +15,7 @@ export const ActiveDownloadCard: React.FC<ActiveDownloadCardProps> = React.memo(
   ({ item, onPause, onResume, onCancel }) => {
     const { theme } = useTheme();
     const isDownloading = item.status === 'downloading';
+    const isQueued = item.status === 'queued';
     const isPaused = item.status === 'paused';
     const isError = item.status === 'error';
 
@@ -35,6 +36,24 @@ export const ActiveDownloadCard: React.FC<ActiveDownloadCardProps> = React.memo(
     const writtenFormatted = formatBytes(item.downloadedBytes);
     const totalFormatted =
       item.totalBytes > 0 ? formatBytes(item.totalBytes) : '';
+    const speedFormatted =
+      isDownloading && (item.speedBytesPerSec ?? 0) > 0
+        ? `${formatBytes(item.speedBytesPerSec ?? 0)}/s`
+        : '';
+    let statsLabel = `${item.progress}% • ${writtenFormatted}${
+      totalFormatted ? ` / ${totalFormatted}` : ''
+    }${speedFormatted ? ` • ${speedFormatted}` : ''}`;
+    if (isQueued) {
+      if (totalFormatted) {
+        statsLabel = `PESO: ${totalFormatted}`;
+      } else if (item.sizeProbeStatus === 'probing') {
+        statsLabel = 'CALCOLO DIMENSIONE...';
+      } else if (item.sizeProbeStatus === 'unavailable') {
+        statsLabel = 'DIMENSIONE N/D';
+      } else {
+        statsLabel = 'IN ATTESA';
+      }
+    }
 
     return (
       <div
@@ -76,8 +95,7 @@ export const ActiveDownloadCard: React.FC<ActiveDownloadCardProps> = React.memo(
 
           <div className={styles.activeStatsRow}>
             <span style={{ color: 'var(--kuro-text-secondary)' }}>
-              {item.progress}% • {writtenFormatted}
-              {totalFormatted ? ` / ${totalFormatted}` : ''}
+              {statsLabel}
             </span>
             <span style={{ color: statusColor }}>{statusLabel}</span>
           </div>

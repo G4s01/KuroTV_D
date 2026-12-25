@@ -4,6 +4,7 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import {
   ArrowLeft,
   Check,
+  Download,
   Play,
   RefreshCw,
 } from 'lucide-react';
@@ -11,6 +12,7 @@ import {
   BatchBottomSheet,
   type EpisodeBatch,
 } from '@/components/BatchBottomSheet';
+import { ConfirmModal } from '@/components/ConfirmModal';
 import { EpisodeItem } from '@/components/EpisodeItem';
 import { AnimeDetailScreenSkeleton } from '@/components/skeleton';
 import { useResponsiveLayout } from '@/hooks';
@@ -107,6 +109,10 @@ export const AnimeDetailView: React.FC<AnimeDetailViewProps> = ({
   const [selectedBatchId, setSelectedBatchId] = React.useState<string>('');
   const [batchSheetOpen, setBatchSheetOpen] = React.useState(false);
   const [downloadOptionsOpen, setDownloadOptionsOpen] = React.useState(false);
+  const [pendingSingleDownload, setPendingSingleDownload] = React.useState<{
+    anime: AnimeDetail;
+    episode: Episode;
+  } | null>(null);
   const [shareCopied, setShareCopied] = React.useState(false);
   const [, setDownloadTick] = React.useState(0);
 
@@ -116,6 +122,7 @@ export const AnimeDetailView: React.FC<AnimeDetailViewProps> = ({
   React.useEffect(() => {
     setIsFavorite(AppStorage.isFavorite(animeId));
     setSelectedBatchId('');
+    setPendingSingleDownload(null);
     if (scrollAreaRef.current) scrollAreaRef.current.scrollTop = 0;
     if (masterPaneRef.current) masterPaneRef.current.scrollTop = 0;
     if (detailPaneRef.current) detailPaneRef.current.scrollTop = 0;
@@ -319,6 +326,10 @@ export const AnimeDetailView: React.FC<AnimeDetailViewProps> = ({
           ) {
             void DownloadService.resumeDownload(existing.id);
           } else if (!existing) {
+            if (DownloadService.getSettings().confirmSingleEpisodeDownload) {
+              setPendingSingleDownload({ anime: targetAnime, episode: ep });
+              return;
+            }
             void DownloadService.startDownload(
               targetAnime,
               ep,
@@ -738,6 +749,38 @@ export const AnimeDetailView: React.FC<AnimeDetailViewProps> = ({
             selectedServerId
           );
         }}
+      />
+
+      <ConfirmModal
+        visible={pendingSingleDownload !== null}
+        title="CONFERMA DOWNLOAD"
+        message={
+          pendingSingleDownload
+            ? `AVVIARE IL DOWNLOAD DI "${pendingSingleDownload.anime.title.toUpperCase()}" — EPISODIO ${pendingSingleDownload.episode.number}?`
+            : ''
+        }
+        variant="primary"
+        icon={
+          <Download
+            size={24}
+            style={{ color: theme.colors.primary }}
+            aria-hidden="true"
+          />
+        }
+        confirmText="SCARICA"
+        cancelText="ANNULLA"
+        onConfirm={() => {
+          const target = pendingSingleDownload;
+          setPendingSingleDownload(null);
+          if (target) {
+            void DownloadService.startDownload(
+              target.anime,
+              target.episode,
+              selectedServerId
+            );
+          }
+        }}
+        onCancel={() => setPendingSingleDownload(null)}
       />
     </section>
   );

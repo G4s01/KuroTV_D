@@ -12,6 +12,8 @@ import {
   PlayerTimeline,
   STALL_AUTO_RELOAD_THRESHOLD_MS,
   STALL_BUFFERING_THRESHOLD_MS,
+  STALL_INITIAL_LOAD_MANUAL_RELOAD_THRESHOLD_MS,
+  STALL_INITIAL_LOAD_RELOAD_THRESHOLD_MS,
   STALL_MANUAL_RELOAD_THRESHOLD_MS,
   STALL_SOFT_KICK_THRESHOLD_MS,
   VideoPlayerView,
@@ -469,6 +471,39 @@ describe('Phase 4 — Timeline Chapters, Formatting & Playback State Machine', (
       now: 1000 + STALL_AUTO_RELOAD_THRESHOLD_MS,
     });
     expect(s5.recoveryAction).toBe('none');
+
+    // During cold initial load (e.g. AppImage GStreamer init / resume seek),
+    // never fire soft_kick and wait for the extended initial load reload window.
+    const initSoft = evaluatePlaybackStall({
+      ...baseInput,
+      isInitialLoad: true,
+      now: 1000 + STALL_SOFT_KICK_THRESHOLD_MS + 1000,
+    });
+    expect(initSoft.recoveryAction).toBe('none');
+    expect(initSoft.showManualReload).toBe(false);
+
+    const initManual = evaluatePlaybackStall({
+      ...baseInput,
+      isInitialLoad: true,
+      now: 1000 + STALL_INITIAL_LOAD_MANUAL_RELOAD_THRESHOLD_MS,
+    });
+    expect(initManual.showManualReload).toBe(true);
+    expect(initManual.recoveryAction).toBe('none');
+
+    const initReload = evaluatePlaybackStall({
+      ...baseInput,
+      isInitialLoad: true,
+      now: 1000 + STALL_INITIAL_LOAD_RELOAD_THRESHOLD_MS,
+    });
+    expect(initReload.recoveryAction).toBe('reload_stream');
+
+    // Active seek must also suppress soft_kick so in-flight Range requests are not aborted.
+    const seekingEval = evaluatePlaybackStall({
+      ...baseInput,
+      isSeeking: true,
+      now: 1000 + STALL_AUTO_RELOAD_THRESHOLD_MS,
+    });
+    expect(seekingEval.recoveryAction).toBe('none');
   });
 });
 
@@ -1000,5 +1035,129 @@ describe('Phase 4 — ServerBottomSheet & VideoPlayerView Desktop Integration', 
     await waitFor(() =>
       expect(screen.queryByText(/CARICAMENTO STREAM/i)).not.toBeInTheDocument()
     );
+  });
+
+  it('defers MP4 play() until loadedmetadata seeks on resume and avoids getAnimeDetail contention during fast-path', async () => {
+    AppStorage.saveWatchProgress({
+      animeId: MOCK_DETAIL.id,
+      animeTitle: MOCK_DETAIL.title,
+      episodeId: 'ep-1',
+      episodeNumber: 1,
+      currentTime: 320,
+      duration: 1400,
+      dataId: 'fast-data-resume',
+      serverId: '9',
+    });
+
+    let resolveVideo!: (val: {
+      url: string;
+      format: 'mp4';
+      headers: Record<string, string>;
+      serverName: string;
+      serverId: string;
+    }) => void;
+    const videoPromise = new Promise<{
+      url: string;
+      format: 'mp4';
+      headers: Record<string, string>;
+      serverName: string;
+      serverId: string;
+    }>((resolve) => {
+      resolveVideo = resolve;
+    });
+
+    const detailSpy = vi
+      .spyOn(AnimeWorldScraper, 'getAnimeDetail')
+      .mockResolvedValue(MOCK_DETAIL);
+    const videoSpy = vi
+      .spyOn(AnimeWorldScraper, 'resolveEpisodeVideo')
+      .mockReturnValue(videoPromise);
+    const playSpy = vi
+      .spyOn(HTMLMediaElement.prototype, 'play')
+      .mockImplementation(() => Promise.resolve());
+
+    const { container } = renderWithProviders(
+      <VideoPlayerView
+        animeId={MOCK_DETAIL.id}
+        episodeId="ep-1"
+        episodeNumber={1}
+        animeTitle={MOCK_DETAIL.title}
+        episodeDataId="fast-data-resume"
+        serverId="9"
+      />
+    );
+
+    // While resolveEpisodeVideo is still in flight, getAnimeDetail must not contend with cold cookies/TLS
+    await waitFor(() => expect(videoSpy).toHaveBeenCalledTimes(1));
+    expect(detailSpy).not.toHaveBeenCalled();
+
+    await act(async () => {
+      resolveVideo({
+        url: 'https://cdn.example.com/ep1.mp4',
+        format: 'mp4',
+        headers: {},
+        serverName: 'AnimeWorld Server',
+        serverId: '9',
+      });
+      await Promise.resolve();
+    });
+
+    await waitFor(() =>
+      expect(screen.queryByText(/CARICAMENTO STREAM/i)).not.toBeInTheDocument()
+    );
+    await waitFor(() => expect(detailSpy).toHaveBeenCalledWith(MOCK_DETAIL.id));
+
+    // Must not start decoding at 0:00 before loadedmetadata seeks to 320s
+    expect(playSpy).not.toHaveBeenCalled();
+
+    const video = container.querySelector('video')!;
+    let currentTimeVal = 0;
+    Object.defineProperty(video, 'duration', { value: 1400, configurable: true });
+    Object.defineProperty(video, 'currentTime', {
+      get: () => currentTimeVal,
+      set: (v: number) => {
+        currentTimeVal = v;
+      },
+      configurable: true,
+    });
+
+    act(() => {
+      fireEvent.loadedMetadata(video);
+    });
+    expect(currentTimeVal).toBe(320);
+    expect(playSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not invoke native PiP or fullscreen reset commands on unmount when neither mode was activated', async () => {
+    const playerMod = await import('@/services/player');
+    const pipSpy = vi.spyOn(playerMod, 'setDesktopPipWindow').mockResolvedValue(false);
+    const fsSpy = vi.spyOn(playerMod, 'setDesktopFullscreen').mockResolvedValue(false);
+
+    vi.spyOn(AnimeWorldScraper, 'getAnimeDetail').mockResolvedValue(MOCK_DETAIL);
+    vi.spyOn(AnimeWorldScraper, 'resolveEpisodeVideo').mockResolvedValue({
+      url: 'https://cdn.example.com/ep1.mp4',
+      format: 'mp4',
+      headers: {},
+      serverName: 'AnimeWorld Server',
+      serverId: '9',
+    });
+
+    const { unmount } = renderWithProviders(
+      <VideoPlayerView
+        animeId={MOCK_DETAIL.id}
+        episodeId="ep-1"
+        episodeNumber={1}
+        animeTitle={MOCK_DETAIL.title}
+        episodeDataId="fast-data-1"
+      />
+    );
+
+    await waitFor(() =>
+      expect(screen.queryByText(/CARICAMENTO STREAM/i)).not.toBeInTheDocument()
+    );
+
+    unmount();
+    expect(pipSpy).not.toHaveBeenCalled();
+    expect(fsSpy).not.toHaveBeenCalled();
   });
 });

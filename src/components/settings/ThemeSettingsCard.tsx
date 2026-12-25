@@ -7,10 +7,12 @@ import themePikachuIcon from '@/assets/icons/theme-pikachu.svg';
 import themeRainbowIcon from '@/assets/icons/theme-rainbow.svg';
 import { AppStorage } from '@/services/storage/app-storage';
 import {
+  CUSTOM_THEME_PRESETS,
   THEME_PALETTES,
   getContrastTextColor,
   resolveTheme,
   useTheme,
+  type ThemeColors,
   type ThemeFamily,
 } from '@/theme';
 import { CustomThemeStudio } from './CustomThemeStudio';
@@ -27,6 +29,127 @@ const THEME_ICONS: Record<ThemeFamily, string> = {
   custom: themeCustomIcon,
 };
 
+interface UnifiedThemeCardProps {
+  testId: string;
+  label: string;
+  ariaLabel: string;
+  title: string;
+  colors: ThemeColors;
+  isActive: boolean;
+  mode: 'dark' | 'light';
+  iconSrc?: string;
+  isCustomCard?: boolean;
+  onClick: () => void;
+}
+
+const UnifiedThemeCard: React.FC<UnifiedThemeCardProps> = ({
+  testId,
+  label,
+  ariaLabel,
+  title,
+  colors,
+  isActive,
+  mode,
+  iconSrc,
+  isCustomCard = false,
+  onClick,
+}) => {
+  const badgeContrast = getContrastTextColor(colors.primary);
+
+  return (
+    <button
+      type="button"
+      className={`${styles.paletteCard} ${isActive ? styles.paletteCardActive : ''} ${
+        isCustomCard && !isActive ? styles.paletteCardCustom : ''
+      }`}
+      onClick={onClick}
+      title={title}
+      aria-label={ariaLabel}
+      aria-pressed={isActive}
+      data-testid={testId}
+    >
+      <div
+        className={styles.paletteMiniStage}
+        style={{
+          backgroundColor: colors.background,
+          borderColor: colors.border,
+        }}
+        aria-hidden="true"
+      >
+        <div className={styles.paletteMiniTopRow}>
+          {iconSrc ? (
+            <img src={iconSrc} alt="" className={styles.paletteMiniIcon} />
+          ) : (
+            <span className={styles.palettePresetSwatches}>
+              <span
+                className={styles.palettePresetSwatchDot}
+                style={{ backgroundColor: colors.surface }}
+              />
+              <span
+                className={styles.palettePresetSwatchDot}
+                style={{ backgroundColor: colors.accent }}
+              />
+              <span
+                className={styles.palettePresetSwatchDot}
+                style={{ backgroundColor: colors.primary }}
+              />
+            </span>
+          )}
+          <span
+            className={styles.paletteMiniPill}
+            style={{ backgroundColor: colors.primary }}
+          />
+        </div>
+        <div className={styles.paletteMiniWireframe}>
+          <span
+            className={styles.paletteMiniRail}
+            style={{
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+            }}
+          />
+          <span
+            className={styles.paletteMiniCard}
+            style={{
+              backgroundColor: colors.card,
+              borderColor: colors.borderActive,
+            }}
+          >
+            <span
+              className={styles.paletteMiniDot}
+              style={{ backgroundColor: colors.primary }}
+            />
+            <span
+              className={styles.paletteMiniBar}
+              style={{ backgroundColor: colors.textSecondary }}
+            />
+          </span>
+        </div>
+
+        {isActive && (
+          <span
+            className={styles.paletteModeBadge}
+            style={{
+              backgroundColor: colors.primary,
+              color: badgeContrast,
+            }}
+          >
+            {mode === 'dark' ? <Moon size={9} /> : <Sun size={9} />}
+            <span>{mode === 'dark' ? 'DARK' : 'LIGHT'}</span>
+          </span>
+        )}
+      </div>
+
+      <div className={styles.paletteCardMeta}>
+        <div className={styles.paletteCardText}>
+          <span className={styles.paletteCardName}>{label}</span>
+          <span className={styles.paletteCardHex}>{colors.primary.toUpperCase()}</span>
+        </div>
+      </div>
+    </button>
+  );
+};
+
 export interface AppearanceSettingsViewProps {
   onBack: () => void;
 }
@@ -36,8 +159,10 @@ export const AppearanceSettingsView: React.FC<AppearanceSettingsViewProps> = ({ 
     theme,
     family,
     mode,
+    activePresetId,
     customPalettes,
     selectThemeFamily,
+    selectPresetTheme,
     toggleThemeMode,
     cloneCurrentThemeToCustom,
   } = useTheme();
@@ -55,116 +180,88 @@ export const AppearanceSettingsView: React.FC<AppearanceSettingsViewProps> = ({ 
     });
   }, []);
 
+  const corePalettes = React.useMemo(
+    () => THEME_PALETTES.filter((palette) => palette.id !== 'custom'),
+    []
+  );
+  const customPaletteMeta = React.useMemo(
+    () => THEME_PALETTES.find((palette) => palette.id === 'custom')!,
+    []
+  );
+  const modePresets = React.useMemo(
+    () => CUSTOM_THEME_PRESETS.filter((preset) => preset.mode === mode),
+    [mode]
+  );
+
+  const customPreviewTheme = resolveTheme('custom', mode, customPalettes[mode]);
+
   return (
     <section aria-label="ASPETTO E TEMI" className={settingsStyles.pageContainer}>
       <SettingsHeader
         title="ASPETTO & TEMI"
-        subtitle="PALETTE OLED PURA, STUDIO COLORI PERSONALIZZATO & FINESTRA DESKTOP"
+        subtitle="GALLERIA TEMI, STUDIO COLORI PERSONALIZZATO & FINESTRA DESKTOP"
         onBack={onBack}
       />
 
-      {/* Top Row: Modern Palette Selector + Live Interface Preview */}
+      {/* Top Row: Unified Theme Gallery + Sticky Live Preview */}
       <div className={styles.topGrid}>
         <div className={settingsStyles.card}>
-          <h2 className={settingsStyles.cardTitle}>TEMA OLED &amp; PALETTE DINAMICA</h2>
+          <h2 className={settingsStyles.cardTitle}>TEMI &amp; PALETTE DINAMICA</h2>
           <p className={settingsStyles.cardDesc}>
-            SELEZIONA UNA PALETTE. CLICCA DI NUOVO SUL TEMA ATTIVO PER INVERTIRE DARK OLED / LIGHT ALTO CONTRASTO.
+            SELEZIONA UN TEMA. CLICCA DI NUOVO SUL TEMA ATTIVO PER INVERTIRE MODALITÀ DARK / LIGHT.
           </p>
 
           <div className={styles.paletteCardsGrid}>
-            {THEME_PALETTES.map((palette) => {
-              const isActive = family === palette.id;
-              const cardMode = isActive ? mode : 'dark';
-              const previewTheme = resolveTheme(
-                palette.id,
-                cardMode,
-                palette.id === 'custom' ? customPalettes[cardMode] : undefined
-              );
-              const badgeContrast = getContrastTextColor(previewTheme.colors.primary);
+            {corePalettes.map((palette) => {
+              const isActive = family === palette.id && !activePresetId;
+              const previewTheme = resolveTheme(palette.id, mode);
 
               return (
-                <button
+                <UnifiedThemeCard
                   key={palette.id}
-                  type="button"
-                  className={`${styles.paletteCard} ${isActive ? styles.paletteCardActive : ''}`}
-                  onClick={() => selectThemeFamily(palette.id)}
+                  testId={`theme-palette-${palette.id}`}
+                  label={palette.name.split(' ')[0]}
+                  ariaLabel={`TEMA ${palette.name}`}
                   title={palette.name}
-                  aria-label={`TEMA ${palette.name}`}
-                  aria-pressed={isActive}
-                  data-testid={`theme-palette-${palette.id}`}
-                >
-                  <div
-                    className={styles.paletteMiniStage}
-                    style={{
-                      backgroundColor: previewTheme.colors.background,
-                      borderColor: previewTheme.colors.border,
-                    }}
-                    aria-hidden="true"
-                  >
-                    <div className={styles.paletteMiniTopRow}>
-                      <img
-                        src={THEME_ICONS[palette.id]}
-                        alt=""
-                        className={styles.paletteMiniIcon}
-                      />
-                      <span
-                        className={styles.paletteMiniPill}
-                        style={{ backgroundColor: previewTheme.colors.primary }}
-                      />
-                    </div>
-                    <div className={styles.paletteMiniWireframe}>
-                      <span
-                        className={styles.paletteMiniRail}
-                        style={{
-                          backgroundColor: previewTheme.colors.surface,
-                          borderColor: previewTheme.colors.border,
-                        }}
-                      />
-                      <span
-                        className={styles.paletteMiniCard}
-                        style={{
-                          backgroundColor: previewTheme.colors.card,
-                          borderColor: previewTheme.colors.borderActive,
-                        }}
-                      >
-                        <span
-                          className={styles.paletteMiniDot}
-                          style={{ backgroundColor: previewTheme.colors.primary }}
-                        />
-                        <span
-                          className={styles.paletteMiniBar}
-                          style={{ backgroundColor: previewTheme.colors.textSecondary }}
-                        />
-                      </span>
-                    </div>
-
-                    {isActive && (
-                      <span
-                        className={styles.paletteModeBadge}
-                        style={{
-                          backgroundColor: previewTheme.colors.primary,
-                          color: badgeContrast,
-                        }}
-                      >
-                        {mode === 'dark' ? <Moon size={9} /> : <Sun size={9} />}
-                        <span>{mode === 'dark' ? 'DARK' : 'LIGHT'}</span>
-                      </span>
-                    )}
-                  </div>
-
-                  <div className={styles.paletteCardMeta}>
-                    <div className={styles.paletteCardText}>
-                      <span className={styles.paletteCardName}>
-                        {palette.id === 'custom' ? 'CUSTOM' : palette.name.split(' ')[0]}
-                      </span>
-                      <span className={styles.paletteCardHex}>
-                        {previewTheme.colors.primary.toUpperCase()}
-                      </span>
-                    </div>
-                  </div>
-                </button>
+                  colors={previewTheme.colors}
+                  isActive={isActive}
+                  mode={mode}
+                  iconSrc={THEME_ICONS[palette.id]}
+                  onClick={() => selectThemeFamily(palette.id)}
+                />
               );
             })}
+
+            {modePresets.map((preset) => {
+              const isActive = family !== 'custom' && activePresetId === preset.id;
+
+              return (
+                <UnifiedThemeCard
+                  key={preset.id}
+                  testId={`theme-palette-${preset.id}`}
+                  label={preset.name}
+                  ariaLabel={`TEMA ${preset.name}`}
+                  title={preset.name}
+                  colors={preset.colors}
+                  isActive={isActive}
+                  mode={preset.mode}
+                  onClick={() => selectPresetTheme(preset.id)}
+                />
+              );
+            })}
+
+            <UnifiedThemeCard
+              testId="theme-palette-custom"
+              label="CUSTOM"
+              ariaLabel={`TEMA ${customPaletteMeta.name}`}
+              title={customPaletteMeta.name}
+              colors={customPreviewTheme.colors}
+              isActive={family === 'custom'}
+              mode={mode}
+              iconSrc={THEME_ICONS.custom}
+              isCustomCard
+              onClick={() => selectThemeFamily('custom')}
+            />
           </div>
 
           <div className={styles.themeActionBar}>
@@ -179,7 +276,7 @@ export const AppearanceSettingsView: React.FC<AppearanceSettingsViewProps> = ({ 
               ) : (
                 <Sun size={14} aria-hidden="true" />
               )}
-              <span>MODALITÀ: {mode === 'dark' ? 'DARK OLED' : 'LIGHT ALTO CONTRASTO'}</span>
+              <span>MODALITÀ: {mode === 'dark' ? 'DARK' : 'LIGHT'}</span>
             </button>
 
             {family !== 'custom' && (
@@ -196,7 +293,9 @@ export const AppearanceSettingsView: React.FC<AppearanceSettingsViewProps> = ({ 
           </div>
         </div>
 
-        <ThemeLivePreview theme={theme} />
+        <div className={styles.previewStickyWrap}>
+          <ThemeLivePreview theme={theme} />
+        </div>
       </div>
 
       {/* Expandable Full Custom Theme Studio (only when CUSTOM is selected) */}

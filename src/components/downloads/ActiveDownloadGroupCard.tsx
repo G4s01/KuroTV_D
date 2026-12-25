@@ -1,6 +1,6 @@
 import React from 'react';
 import { ChevronDown, ChevronRight, XCircle } from 'lucide-react';
-import type { DownloadItem } from '@/services/downloads';
+import { formatBytes, type DownloadItem } from '@/services/downloads';
 import { useTheme } from '@/theme';
 import { ActiveDownloadCard } from './ActiveDownloadCard';
 import styles from './downloads.module.css';
@@ -46,11 +46,23 @@ export const ActiveDownloadGroupCard: React.FC<ActiveDownloadGroupCardProps> =
     const remainingItems = group.items.length > 1 ? group.items.slice(1) : [];
     const shouldShowBody = !hasMultipleSeries || isSeriesExpanded;
 
+    const knownSizeItems = group.items.filter((i) => i.totalBytes > 0);
+    const totalKnownBytes = knownSizeItems.reduce(
+      (sum, i) => sum + i.totalBytes,
+      0
+    );
+    const sizeSummarySuffix =
+      knownSizeItems.length > 0
+        ? knownSizeItems.length === group.items.length
+          ? ` • ~${formatBytes(totalKnownBytes)}`
+          : ` • ${formatBytes(totalKnownBytes)} (${knownSizeItems.length}/${group.items.length})`
+        : '';
+
     const statusSummary = group.hasDownloading
-      ? `IN CORSO EP. ${leadItem.episodeNumber} (${leadItem.progress}%) • ${group.items.length} EP.`
+      ? `IN CORSO EP. ${leadItem.episodeNumber} (${leadItem.progress}%) • ${group.items.length} EP.${sizeSummarySuffix}`
       : `${group.items.length} ${
           group.items.length === 1 ? 'EPISODIO' : 'EPISODI'
-        } IN CODA/PAUSA`;
+        } IN CODA/PAUSA${sizeSummarySuffix}`;
 
     return (
       <div

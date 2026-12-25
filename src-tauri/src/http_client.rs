@@ -229,6 +229,9 @@ impl HttpClientState {
     pub fn new() -> Result<Self, String> {
         let client = reqwest::Client::builder()
             .redirect(Policy::none())
+            .connect_timeout(Duration::from_secs(8))
+            .pool_idle_timeout(Duration::from_secs(90))
+            .tcp_nodelay(true)
             .build()
             .map_err(|e| format!("Failed to initialize reqwest HTTP client: {e}"))?;
 

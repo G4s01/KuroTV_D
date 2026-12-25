@@ -11,7 +11,6 @@ import {
 } from 'lucide-react';
 import { ConfirmModal } from '@/components/ConfirmModal';
 import {
-  CUSTOM_THEME_PRESETS,
   THEME_TOKEN_GROUPS,
   THEME_TOKEN_META,
   deriveAccentTokens,
@@ -37,7 +36,6 @@ export const CustomThemeStudio: React.FC = () => {
     setCustomToken,
     commitCustomPalette,
     setCustomPalette,
-    applyCustomPreset,
     resetCustomToken,
     resetCustomPalette,
   } = useTheme();
@@ -55,11 +53,6 @@ export const CustomThemeStudio: React.FC = () => {
   const overriddenKeys = React.useMemo(
     () => new Set(Object.keys(customColors) as ThemeTokenKey[]),
     [customColors]
-  );
-
-  const matchingPresets = React.useMemo(
-    () => CUSTOM_THEME_PRESETS.filter((preset) => preset.mode === mode),
-    [mode]
   );
 
   const filteredTokens = React.useMemo(() => {
@@ -287,31 +280,6 @@ export const CustomThemeStudio: React.FC = () => {
           </div>
         </div>
       )}
-
-      {/* Curated Presets Strip */}
-      <div className={styles.presetSection}>
-        <span className={styles.sectionMicroLabel}>
-          PRESET RAPIDI ({mode === 'dark' ? 'SCURI' : 'CHIARI'})
-        </span>
-        <div className={styles.presetStrip}>
-          {matchingPresets.map((preset) => (
-            <button
-              key={preset.id}
-              type="button"
-              className={styles.presetChip}
-              onClick={() => applyCustomPreset(preset)}
-              data-testid={`custom-preset-${preset.id}`}
-            >
-              <span className={styles.presetDots} aria-hidden="true">
-                <span className={styles.presetDot} style={{ backgroundColor: preset.colors.background }} />
-                <span className={styles.presetDot} style={{ backgroundColor: preset.colors.surface }} />
-                <span className={styles.presetDot} style={{ backgroundColor: preset.colors.primary }} />
-              </span>
-              <span>{preset.name}</span>
-            </button>
-          ))}
-        </div>
-      </div>
 
       {/* Master-Detail Editor */}
       <div className={styles.studioBody}>

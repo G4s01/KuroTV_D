@@ -21,6 +21,7 @@ use crate::stream_proxy::{validate_upstream_url, StreamProxyState};
 
 pub const MIN_VALID_VIDEO_BYTES: u64 = 16_384;
 const PROGRESS_THROTTLE_MS: u128 = 180;
+const PROBE_TIMEOUT_SECS: u64 = 8;
 
 #[derive(Debug, Clone)]
 struct ActiveTransferControl {
@@ -44,6 +45,7 @@ pub struct DownloadProgressEventPayload {
     pub downloaded_bytes: u64,
     pub total_bytes: u64,
     pub progress: u8,
+    pub speed_bytes_per_sec: u64,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -248,7 +250,28 @@ fn parse_total_bytes_from_content_range(header_val: &str) -> Option<u64> {
     if total_str == "*" {
         return None;
     }
-    total_str.parse::<u64>().ok()
+    total_str.parse::<u64>().ok().filter(|&n| n > 0)
+}
+
+fn parse_content_length(headers: &HeaderMap) -> Option<u64> {
+    headers
+        .get(CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.trim().parse::<u64>().ok())
+        .filter(|&n| n > 0)
+}
+
+fn extract_total_bytes_from_probe_headers(status: StatusCode, headers: &HeaderMap) -> Option<u64> {
+    if status == StatusCode::PARTIAL_CONTENT {
+        return headers
+            .get(CONTENT_RANGE)
+            .and_then(|v| v.to_str().ok())
+            .and_then(parse_total_bytes_from_content_range);
+    }
+    if status.is_success() {
+        return parse_content_length(headers);
+    }
+    None
 }
 
 fn compute_dir_size_recursive(dir: &Path) -> u64 {
@@ -325,6 +348,78 @@ impl DownloadState {
 
     pub fn default_dir(&self) -> &Path {
         &self.default_dir
+    }
+
+    /// Probes the remote MP4 file size via HEAD with a safe GET `Range: bytes=0-0` fallback.
+    /// Never reads the response body and enforces the same SSRF validation as real downloads.
+    pub async fn probe_file_size(
+        &self,
+        url: &str,
+        extra_headers: Option<&HashMap<String, String>>,
+    ) -> Result<Option<u64>, String> {
+        let _parsed_url = validate_download_url(url, self.allow_loopback_upstream)?;
+        let timeout = Duration::from_secs(PROBE_TIMEOUT_SECS);
+
+        let head_headers = self.build_request_headers(url, extra_headers, None);
+        let head_resp = self
+            .http_client
+            .head(url)
+            .headers(head_headers)
+            .timeout(timeout)
+            .send()
+            .await
+            .map_err(|e| format!("Probe HEAD fallito: {e}"))?;
+
+        let head_status = head_resp.status();
+        let head_ct = head_resp
+            .headers()
+            .get(CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string);
+
+        if head_status.is_success() {
+            validate_response_headers(head_status, head_ct.as_deref())?;
+            if let Some(len) = parse_content_length(head_resp.headers()) {
+                return Ok(Some(len));
+            }
+        } else if !matches!(
+            head_status,
+            StatusCode::METHOD_NOT_ALLOWED
+                | StatusCode::FORBIDDEN
+                | StatusCode::NOT_IMPLEMENTED
+                | StatusCode::BAD_REQUEST
+        ) {
+            return Err(format!(
+                "Errore probe dimensione (HTTP {})",
+                head_status.as_u16()
+            ));
+        }
+
+        drop(head_resp);
+
+        let mut range_headers = self.build_request_headers(url, extra_headers, None);
+        range_headers.insert(RANGE, HeaderValue::from_static("bytes=0-0"));
+
+        let range_resp = self
+            .http_client
+            .get(url)
+            .headers(range_headers)
+            .timeout(timeout)
+            .send()
+            .await
+            .map_err(|e| format!("Probe Range fallito: {e}"))?;
+
+        let range_status = range_resp.status();
+        let range_ct = range_resp
+            .headers()
+            .get(CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string);
+
+        validate_response_headers(range_status, range_ct.as_deref())?;
+        let total = extract_total_bytes_from_probe_headers(range_status, range_resp.headers());
+        drop(range_resp);
+        Ok(total)
     }
 
     fn register_transfer(&self, id: &str) -> (CancellationToken, Arc<AtomicBool>) {
@@ -554,6 +649,9 @@ impl DownloadState {
         let mut written: u64 = if is_partial_resume { resume_offset } else { 0 };
         let mut checked_magic = is_partial_resume;
         let mut last_emit = Instant::now() - Duration::from_millis(PROGRESS_THROTTLE_MS as u64);
+        let mut last_speed_bytes: u64 = written;
+        let mut last_speed_at = Instant::now();
+        let mut smoothed_speed_bps: f64 = 0.0;
 
         let mut file = if is_partial_resume {
             tokio::fs::OpenOptions::new()
@@ -617,6 +715,19 @@ impl DownloadState {
             written = written.saturating_add(chunk.len() as u64);
 
             if last_emit.elapsed().as_millis() >= PROGRESS_THROTTLE_MS {
+                let elapsed_secs = last_speed_at.elapsed().as_secs_f64();
+                if elapsed_secs > 0.05 {
+                    let delta = written.saturating_sub(last_speed_bytes);
+                    let instant_bps = delta as f64 / elapsed_secs;
+                    smoothed_speed_bps = if smoothed_speed_bps <= 0.0 {
+                        instant_bps
+                    } else {
+                        smoothed_speed_bps * 0.65 + instant_bps * 0.35
+                    };
+                    last_speed_bytes = written;
+                    last_speed_at = Instant::now();
+                }
+
                 let pct = if total_bytes > 0 {
                     ((written as f64 / total_bytes as f64) * 100.0).round().clamp(0.0, 100.0) as u8
                 } else {
@@ -627,6 +738,7 @@ impl DownloadState {
                     downloaded_bytes: written,
                     total_bytes,
                     progress: pct,
+                    speed_bytes_per_sec: smoothed_speed_bps.round().max(0.0) as u64,
                 });
                 last_emit = Instant::now();
             }
@@ -652,6 +764,7 @@ impl DownloadState {
             downloaded_bytes: written,
             total_bytes: final_total,
             progress: 100,
+            speed_bytes_per_sec: 0,
         });
 
         Ok(DownloadTransferOutcome {
@@ -678,6 +791,15 @@ pub fn download_register_custom_dir(
     let resolved = resolve_download_root(state.default_dir(), Some(&path))?;
     proxy_state.add_allowed_local_root(resolved.clone())?;
     Ok(resolved.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+pub async fn download_probe_file_size(
+    state: State<'_, DownloadState>,
+    url: String,
+    headers: Option<HashMap<String, String>>,
+) -> Result<Option<u64>, String> {
+    state.probe_file_size(&url, headers.as_ref()).await
 }
 
 #[tauri::command]
@@ -1062,6 +1184,123 @@ mod tests {
                 .await;
             assert!(res.is_err(), "expected {blocked} to be blocked");
         }
+
+        let _ = std::fs::remove_dir_all(&base_tmp);
+    }
+
+    #[tokio::test]
+    async fn probe_file_size_supports_head_range_fallback_and_blocks_invalid_targets() {
+        use axum::routing::head;
+
+        let base_tmp = std::env::temp_dir().join(format!(
+            "kurotv_dl_probe_test_{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        let default_dir = base_tmp.join("downloads");
+        let jar = Arc::new(Mutex::new(SharedCookieJar::new()));
+        let state = DownloadState::new_for_tests(default_dir, jar).expect("download state");
+
+        let app = Router::new()
+            .route(
+                "/head-ok.mp4",
+                head(|| async {
+                    (
+                        StatusCode::OK,
+                        [
+                            (CONTENT_TYPE, "video/mp4"),
+                            (CONTENT_LENGTH, "123456789"),
+                        ],
+                    )
+                }),
+            )
+            .route(
+                "/range-fallback.mp4",
+                head(|| async { StatusCode::METHOD_NOT_ALLOWED }).get(
+                    |headers: AxumHeaderMap| async move {
+                        let range = headers.get("range").and_then(|v| v.to_str().ok());
+                        assert_eq!(range, Some("bytes=0-0"));
+                        (
+                            StatusCode::PARTIAL_CONTENT,
+                            [
+                                (CONTENT_TYPE, "video/mp4"),
+                                (CONTENT_RANGE, "bytes 0-0/987654321"),
+                                (CONTENT_LENGTH, "1"),
+                            ],
+                            vec![0u8],
+                        )
+                    },
+                ),
+            )
+            .route(
+                "/no-range-200.mp4",
+                head(|| async {
+                    (StatusCode::OK, [(CONTENT_TYPE, "video/mp4")])
+                })
+                .get(|| async {
+                    let body = vec![0u8; 4096];
+                    (
+                        StatusCode::OK,
+                        [
+                            (CONTENT_TYPE, "video/mp4"),
+                            (CONTENT_LENGTH, "4096"),
+                        ],
+                        body,
+                    )
+                }),
+            )
+            .route(
+                "/playlist.m3u8",
+                head(|| async {
+                    (
+                        StatusCode::OK,
+                        [
+                            (CONTENT_TYPE, "application/vnd.apple.mpegurl"),
+                            (CONTENT_LENGTH, "1024"),
+                        ],
+                    )
+                }),
+            );
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        assert_eq!(
+            state
+                .probe_file_size(&format!("http://{addr}/head-ok.mp4"), None)
+                .await
+                .expect("head ok"),
+            Some(123_456_789)
+        );
+        assert_eq!(
+            state
+                .probe_file_size(&format!("http://{addr}/range-fallback.mp4"), None)
+                .await
+                .expect("range fallback"),
+            Some(987_654_321)
+        );
+        assert_eq!(
+            state
+                .probe_file_size(&format!("http://{addr}/no-range-200.mp4"), None)
+                .await
+                .expect("200 fallback"),
+            Some(4_096)
+        );
+        assert!(state
+            .probe_file_size(&format!("http://{addr}/playlist.m3u8"), None)
+            .await
+            .is_err());
+
+        // SSRF check with default (non-loopback) DownloadState
+        let prod_dir = base_tmp.join("prod_downloads");
+        let prod_jar = Arc::new(Mutex::new(SharedCookieJar::new()));
+        let prod_state = DownloadState::new(prod_dir, prod_jar).expect("prod state");
+        assert!(prod_state
+            .probe_file_size(&format!("http://{addr}/head-ok.mp4"), None)
+            .await
+            .is_err());
 
         let _ = std::fs::remove_dir_all(&base_tmp);
     }

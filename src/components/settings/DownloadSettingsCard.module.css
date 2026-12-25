@@ -175,3 +175,7 @@
   font-weight: 900;
   color: var(--kuro-text);
 }
+
+.toggleRowSurface {
+  background: var(--kuro-surface);
+}

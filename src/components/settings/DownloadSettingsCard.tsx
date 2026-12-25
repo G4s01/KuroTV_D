@@ -9,6 +9,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { ConfirmModal } from '@/components/ConfirmModal';
+import { SettingsToggleRow } from './SettingsChrome';
 import {
   DownloadService,
   type DownloadSettings,
@@ -164,6 +165,18 @@ export const DownloadSettingsCard: React.FC<DownloadSettingsCardProps> = ({
             {dirError}
           </span>
         )}
+
+        <span className={styles.subLabel}>OPZIONI DOWNLOAD</span>
+        <SettingsToggleRow
+          title="CONFERMA DOWNLOAD SINGOLO EPISODIO"
+          description="MOSTRA UN MODALE DI CONFERMA PRIMA DI AVVIARE IL DOWNLOAD CLICCANDO SU UN EPISODIO NELLA SCHEDA DETTAGLI"
+          checked={settings.confirmSingleEpisodeDownload}
+          onChange={(checked) =>
+            DownloadService.setConfirmSingleEpisodeDownload(checked)
+          }
+          testId="settings-confirm-single-download-toggle"
+          className={styles.toggleRowSurface}
+        />
 
         <div className={styles.buttonRow}>
           <button

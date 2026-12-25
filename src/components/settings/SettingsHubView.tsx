@@ -18,7 +18,7 @@ import { AppStorage, type AppSettings, type HistoryRetentionDays } from '@/servi
 import { SyncManager, type SyncStatus } from '@/services/sync';
 import { getRuntimePlatformInfo } from '@/services/tauri/platform';
 import { usePendingUpdate } from '@/services/updater';
-import { THEME_PALETTES, getContrastTextColor, useTheme } from '@/theme';
+import { getContrastTextColor, useTheme } from '@/theme';
 import { SettingsCategoryRow } from './SettingsChrome';
 import styles from './settings.module.css';
 
@@ -41,7 +41,7 @@ export const SettingsHubView: React.FC<SettingsHubViewProps> = ({
   onOpenSyncConnect,
   onOpenProfileModal,
 }) => {
-  const { theme, family, mode } = useTheme();
+  const { theme, activeThemeName, mode } = useTheme();
   const primaryContrast = getContrastTextColor(theme.colors.primary);
   const pendingUpdate = usePendingUpdate();
 
@@ -79,8 +79,6 @@ export const SettingsHubView: React.FC<SettingsHubViewProps> = ({
     };
   }, []);
 
-  const paletteName =
-    THEME_PALETTES.find((item) => item.id === family)?.name || 'OLED PURO';
   const profileName = syncStatus.profileName?.trim() || 'PROFILO LOCALE';
   const profileInitial = profileName.charAt(0).toUpperCase();
   const hasSyncWarning =
@@ -181,7 +179,7 @@ export const SettingsHubView: React.FC<SettingsHubViewProps> = ({
         <SettingsCategoryRow
           icon={<Palette size={18} />}
           label="ASPETTO"
-          subtitle={`${paletteName.toUpperCase()} • ${mode === 'dark' ? 'DARK OLED' : 'LIGHT ALTO CONTRASTO'}`}
+          subtitle={`${activeThemeName.toUpperCase()} • ${mode === 'dark' ? 'DARK' : 'LIGHT'}`}
           onPress={() => onOpenSubpage('appearance')}
           testId="settings-row-appearance"
         />

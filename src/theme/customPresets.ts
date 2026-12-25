@@ -198,7 +198,13 @@ export interface CustomThemePreset {
   id: string;
   name: string;
   mode: ThemeMode;
+  pairedPresetId?: string;
   colors: ThemeColors;
+}
+
+export function getCustomThemePresetById(id: string | null | undefined): CustomThemePreset | undefined {
+  if (!id) return undefined;
+  return CUSTOM_THEME_PRESETS.find((preset) => preset.id === id);
 }
 
 export const CUSTOM_THEME_PRESETS: readonly CustomThemePreset[] = [
@@ -259,6 +265,7 @@ export const CUSTOM_THEME_PRESETS: readonly CustomThemePreset[] = [
     id: 'nord-dark',
     name: 'NORD',
     mode: 'dark',
+    pairedPresetId: 'nord-light',
     colors: {
       background: '#12161D',
       card: '#1A2029',
@@ -308,9 +315,10 @@ export const CUSTOM_THEME_PRESETS: readonly CustomThemePreset[] = [
     },
   },
   {
-    id: 'emerald-oled',
+    id: 'emerald',
     name: 'SMERALDO',
     mode: 'dark',
+    pairedPresetId: 'mint-daylight',
     colors: {
       background: '#000000',
       card: '#07110D',
@@ -443,6 +451,7 @@ export const CUSTOM_THEME_PRESETS: readonly CustomThemePreset[] = [
     id: 'nord-light',
     name: 'NORD CHIARO',
     mode: 'light',
+    pairedPresetId: 'nord-dark',
     colors: {
       background: '#ECEFF4',
       card: '#E5E9F0',
@@ -495,6 +504,7 @@ export const CUSTOM_THEME_PRESETS: readonly CustomThemePreset[] = [
     id: 'mint-daylight',
     name: 'MENTA CHIARA',
     mode: 'light',
+    pairedPresetId: 'emerald',
     colors: {
       background: '#F3FBF8',
       card: '#E6F5EF',

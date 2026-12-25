@@ -100,6 +100,7 @@ export interface SettingsToggleRowProps {
   checked: boolean;
   onChange: (checked: boolean) => void;
   testId?: string;
+  className?: string;
 }
 
 export const SettingsToggleRow: React.FC<SettingsToggleRowProps> = ({
@@ -108,11 +109,12 @@ export const SettingsToggleRow: React.FC<SettingsToggleRowProps> = ({
   checked,
   onChange,
   testId,
+  className,
 }) => {
   const { theme } = useTheme();
 
   return (
-    <div className={styles.toggleRow}>
+    <div className={className ? `${styles.toggleRow} ${className}` : styles.toggleRow}>
       <div className={styles.toggleTextGroup}>
         <span className={styles.toggleTitle}>{title}</span>
         <span className={styles.toggleDesc}>{description}</span>

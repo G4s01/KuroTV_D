@@ -11,6 +11,7 @@ import {
   animeQueryKeys,
   homeQueryOptions,
 } from '@/services/queries';
+import { getStreamProxyInfo } from '@/services/player';
 import { AnimeWorldScraper } from '@/services/scraper';
 import {
   AppStorage,
@@ -133,6 +134,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
       }
     });
   }, [isVisibleOnScreen]);
+
+  React.useEffect(() => {
+    void getStreamProxyInfo().catch(() => {});
+  }, []);
 
   React.useEffect(() => {
     return AppStorage.addSettingsListener(() => {
@@ -324,6 +329,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
     [navigate, navigateToAnime]
   );
 
+  const handleContinueItemHover = React.useCallback(
+    (item: ContinueWatchingItem) => {
+      if (!item.animeId || item.isCaughtUp || item.dataId) return;
+      if (queryClient.getQueryData(animeQueryKeys.detail(item.animeId))) return;
+      void queryClient.prefetchQuery(animeDetailQueryOptions(item.animeId, queryClient));
+    },
+    [queryClient]
+  );
+
   const removeFilter = (key: keyof FilterState) => {
     setFilterState((prev) => {
       const next = { ...prev };
@@ -474,6 +488,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <ContinueWatchingSection
             items={continueWatching}
             onItemPress={handleContinueItemPress}
+            onItemHover={handleContinueItemHover}
             onRemoveItem={setItemToRemove}
           />
 

@@ -174,6 +174,8 @@ export interface StallEvaluationInput {
   softKickAttempted: boolean;
   reloadAttempts: number;
   maxReloadAttempts?: number;
+  isInitialLoad?: boolean;
+  isSeeking?: boolean;
 }
 
 export interface StallEvaluationResult {
@@ -187,7 +189,9 @@ export interface StallEvaluationResult {
 export const STALL_BUFFERING_THRESHOLD_MS = 1200;
 export const STALL_SOFT_KICK_THRESHOLD_MS = 5000;
 export const STALL_MANUAL_RELOAD_THRESHOLD_MS = 6000;
+export const STALL_INITIAL_LOAD_MANUAL_RELOAD_THRESHOLD_MS = 8000;
 export const STALL_AUTO_RELOAD_THRESHOLD_MS = 11000;
+export const STALL_INITIAL_LOAD_RELOAD_THRESHOLD_MS = 22000;
 export const MAX_STALL_AUTO_RELOADS = 2;
 
 export function evaluatePlaybackStall(input: StallEvaluationInput): StallEvaluationResult {
@@ -205,6 +209,8 @@ export function evaluatePlaybackStall(input: StallEvaluationInput): StallEvaluat
     softKickAttempted,
     reloadAttempts,
     maxReloadAttempts = MAX_STALL_AUTO_RELOADS,
+    isInitialLoad = false,
+    isSeeking = false,
   } = input;
 
   if (!userWantsPlayback || hasEnded || isScrubbing || lastAdvanceTimestamp <= 0) {
@@ -240,12 +246,25 @@ export function evaluatePlaybackStall(input: StallEvaluationInput): StallEvaluat
 
   const stallDurationMs = Math.max(0, now - lastAdvanceTimestamp);
   const nextIsBuffering = stallDurationMs >= STALL_BUFFERING_THRESHOLD_MS ? true : isBuffering;
-  const showManualReload = stallDurationMs >= STALL_MANUAL_RELOAD_THRESHOLD_MS;
+  const manualReloadThreshold =
+    isInitialLoad || isSeeking
+      ? STALL_INITIAL_LOAD_MANUAL_RELOAD_THRESHOLD_MS
+      : STALL_MANUAL_RELOAD_THRESHOLD_MS;
+  const autoReloadThreshold =
+    isInitialLoad || isSeeking
+      ? STALL_INITIAL_LOAD_RELOAD_THRESHOLD_MS
+      : STALL_AUTO_RELOAD_THRESHOLD_MS;
+  const showManualReload = stallDurationMs >= manualReloadThreshold;
 
   let recoveryAction: StallRecoveryAction = 'none';
-  if (stallDurationMs >= STALL_AUTO_RELOAD_THRESHOLD_MS && reloadAttempts < maxReloadAttempts) {
+  if (stallDurationMs >= autoReloadThreshold && reloadAttempts < maxReloadAttempts) {
     recoveryAction = 'reload_stream';
-  } else if (stallDurationMs >= STALL_SOFT_KICK_THRESHOLD_MS && !softKickAttempted) {
+  } else if (
+    !isInitialLoad &&
+    !isSeeking &&
+    stallDurationMs >= STALL_SOFT_KICK_THRESHOLD_MS &&
+    !softKickAttempted
+  ) {
     recoveryAction = 'soft_kick';
   }
 

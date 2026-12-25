@@ -9,8 +9,8 @@ use axum::body::Body;
 use axum::extract::{Query, State};
 use axum::http::header::{
     ACCESS_CONTROL_ALLOW_HEADERS, ACCESS_CONTROL_ALLOW_METHODS, ACCESS_CONTROL_ALLOW_ORIGIN,
-    ACCEPT_RANGES, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, COOKIE, ORIGIN, RANGE, REFERER,
-    USER_AGENT, VARY,
+    ACCEPT_ENCODING, ACCEPT_RANGES, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, COOKIE, ORIGIN,
+    RANGE, REFERER, USER_AGENT, VARY,
 };
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -91,7 +91,9 @@ impl StreamProxyState {
                 }
                 attempt.follow()
             }))
-            .connect_timeout(Duration::from_secs(12))
+            .connect_timeout(Duration::from_secs(10))
+            .pool_idle_timeout(Duration::from_secs(90))
+            .tcp_nodelay(true)
             .build()
             .map_err(|e| format!("Failed to create proxy reqwest client: {e}"))?;
 
@@ -446,6 +448,10 @@ async fn handle_stream_proxy(
         if let Ok(s) = range_hdr.to_str() {
             req_builder = req_builder.header(RANGE, s);
         }
+    }
+
+    if headers.contains_key(RANGE) || !target_url.path().to_ascii_lowercase().ends_with(".m3u8") {
+        req_builder = req_builder.header(ACCEPT_ENCODING, HeaderValue::from_static("identity"));
     }
 
     let upstream_res = match req_builder.send().await {

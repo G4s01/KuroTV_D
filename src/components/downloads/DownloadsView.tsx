@@ -105,6 +105,29 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({ onBack }) => {
     };
   }, [refreshStorage]);
 
+  const hasUnknownQueuedSizes = React.useMemo(
+    () =>
+      allDownloads.some(
+        (item) =>
+          (item.status === 'queued' || item.status === 'paused') &&
+          item.totalBytes <= 0 &&
+          (item.sizeProbeStatus ?? 'idle') === 'idle'
+      ),
+    [allDownloads]
+  );
+
+  React.useEffect(() => {
+    if (!hasUnknownQueuedSizes) return;
+    const controller = new AbortController();
+    void DownloadService.probeQueuedSizes({
+      maxItems: 10,
+      signal: controller.signal,
+    });
+    return () => {
+      controller.abort();
+    };
+  }, [hasUnknownQueuedSizes]);
+
   const activeGroups = React.useMemo<ActiveAnimeDownloadGroup[]>(() => {
     const active = allDownloads.filter((item) => item.status !== 'completed');
     const grouped = new Map<string, ActiveAnimeDownloadGroup>();

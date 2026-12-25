@@ -376,7 +376,7 @@ describe('Phase 2 — Desktop Device Metadata & AppStorage UI Integration', () =
 
     fireEvent.click(screen.getByLabelText('IMPOSTAZIONI'));
     fireEvent.click(screen.getByTestId('settings-row-appearance'));
-    expect(screen.getByText('TEMA OLED & PALETTE DINAMICA')).toBeInTheDocument();
+    expect(screen.getByText('TEMI & PALETTE DINAMICA')).toBeInTheDocument();
 
     fireEvent.click(screen.getByLabelText('TEMA PIKACHU'));
     expect(AppStorage.getThemeFamily()).toBe('pikachu');

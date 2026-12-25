@@ -68,6 +68,9 @@ fn set_desktop_fullscreen(app: tauri::AppHandle, enabled: bool) -> Result<bool, 
     let window = app
         .get_webview_window("main")
         .ok_or_else(|| "Finestra principale non disponibile".to_string())?;
+    if window.is_fullscreen().unwrap_or(false) == enabled {
+        return Ok(enabled);
+    }
     window
         .set_fullscreen(enabled)
         .map_err(|e| format!("Errore cambio fullscreen: {e}"))?;
@@ -79,6 +82,7 @@ fn set_desktop_pip_window(
     app: tauri::AppHandle,
     state: State<'_, DesktopPipWindowState>,
     enabled: bool,
+    restore_fullscreen: Option<bool>,
 ) -> Result<bool, String> {
     let window = app
         .get_webview_window("main")
@@ -94,7 +98,7 @@ fn set_desktop_pip_window(
             let was_fullscreen = window.is_fullscreen().unwrap_or(false);
             let was_maximized = window.is_maximized().unwrap_or(false);
             let size = if !was_fullscreen && !was_maximized {
-                window.outer_size().ok()
+                window.inner_size().ok()
             } else {
                 None
             };
@@ -123,10 +127,19 @@ fn set_desktop_pip_window(
         return Ok(true);
     }
 
+    // Never touch window min_size / always_on_top / geometry if PiP was not active.
+    // On Windows (tao), set_min_size internally calls set_inner_size, which clears
+    // MAXIMIZED and repositions/resizes the window.
+    let Some(prev) = guard.take() else {
+        return Ok(false);
+    };
+
+    let should_restore_fullscreen = prev.was_fullscreen && restore_fullscreen.unwrap_or(true);
+
     let _ = window.set_always_on_top(false);
     let _ = window.set_min_size(Some(LogicalSize::new(960.0, 640.0)));
 
-    if let Some(prev) = guard.take() {
+    if !prev.was_maximized && !should_restore_fullscreen {
         if let Some(sz) = prev.size {
             let _ = window.set_size(sz);
         } else {
@@ -135,12 +148,13 @@ fn set_desktop_pip_window(
         if let Some(pos) = prev.position {
             let _ = window.set_position(pos);
         }
-        if prev.was_maximized {
-            let _ = window.maximize();
-        }
-        if prev.was_fullscreen {
-            let _ = window.set_fullscreen(true);
-        }
+    }
+
+    if prev.was_maximized {
+        let _ = window.maximize();
+    }
+    if should_restore_fullscreen {
+        let _ = window.set_fullscreen(true);
     }
 
     Ok(false)
@@ -687,6 +701,7 @@ pub fn run() {
             stream_proxy::detect_external_players,
             downloader::download_get_default_dir,
             downloader::download_register_custom_dir,
+            downloader::download_probe_file_size,
             downloader::download_start_transfer,
             downloader::download_interrupt_transfer,
             downloader::download_check_local_file,

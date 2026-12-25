@@ -22,7 +22,9 @@
           var defaultBg = resolvedMode === 'light' ? '#FFFFFF' : '#000000';
           var customBg = family === 'custom'
             ? localStorage.getItem(resolvedMode === 'light' ? 'kuro.theme.customBgLight' : 'kuro.theme.customBgDark')
-            : null;
+            : localStorage.getItem('kuro.theme.presetId')
+              ? localStorage.getItem('kuro.theme.presetBg')
+              : null;
           var safeBg = customBg && /^#[0-9A-Fa-f]{6}$/.test(customBg) ? customBg : defaultBg;
           document.documentElement.style.backgroundColor = safeBg;
           document.documentElement.style.setProperty('--kuro-bg', safeBg);

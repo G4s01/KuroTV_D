@@ -5,6 +5,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -380,5 +381,287 @@ describe('Phase 6: Offline Download Manager FIFO & Scaricati UI', () => {
         'completed'
       );
     });
+  });
+
+  it('toggles confirmSingleEpisodeDownload and gates single-episode download behind ConfirmModal', async () => {
+    const mockTransport = createMockTransport();
+    DownloadService.setTransportForTesting(mockTransport);
+    vi.spyOn(AnimeWorldScraper, 'getAnimeDetail').mockResolvedValue(makeDetail(4));
+    vi.spyOn(AnimeWorldScraper, 'resolveEpisodeVideo').mockResolvedValue({
+      url: 'https://cdn.example.com/ep.mp4',
+      format: 'mp4',
+      serverId: '9',
+      serverName: 'Server 9',
+      headers: {},
+    });
+
+    // Switch defaults to false and persists changes
+    expect(DownloadService.getSettings().confirmSingleEpisodeDownload).toBe(false);
+    renderWithProviders(<DownloadSettingsCard onOpenDownloadsScreen={vi.fn()} />);
+
+    const toggle = screen.getByTestId('settings-confirm-single-download-toggle');
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    expect(DownloadService.getSettings().confirmSingleEpisodeDownload).toBe(true);
+
+    // Reload from storage to verify persistence
+    DownloadService.reloadFromStorage();
+    expect(DownloadService.getSettings().confirmSingleEpisodeDownload).toBe(true);
+
+    renderWithProviders(
+      <AnimeDetailView
+        animeId="frieren"
+        onBack={vi.fn()}
+        onPlayEpisode={vi.fn()}
+        onSelectAnime={vi.fn()}
+      />
+    );
+
+    const ep1DlBtn = await screen.findByRole('button', {
+      name: 'SCARICA EPISODIO 1',
+    });
+
+    // First click opens ConfirmModal; cancelling must NOT start download
+    fireEvent.click(ep1DlBtn);
+    const cancelDialog = await screen.findByRole('dialog', {
+      name: 'CONFERMA DOWNLOAD',
+    });
+    expect(DownloadService.getEpisodeDownloadStatus('frieren', 1)).toBe('none');
+    fireEvent.click(within(cancelDialog).getByRole('button', { name: 'ANNULLA' }));
+    expect(DownloadService.getEpisodeDownloadStatus('frieren', 1)).toBe('none');
+
+    // Second click + confirm starts the download
+    fireEvent.click(ep1DlBtn);
+    const confirmDialog = await screen.findByRole('dialog', {
+      name: 'CONFERMA DOWNLOAD',
+    });
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: 'SCARICA' }));
+    await waitFor(() => {
+      expect(DownloadService.getEpisodeDownloadStatus('frieren', 1)).toBe(
+        'completed'
+      );
+    });
+
+    // Turning switch off starts episode 2 download immediately without modal
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+    const ep2DlBtn = await screen.findByRole('button', {
+      name: 'SCARICA EPISODIO 2',
+    });
+    fireEvent.click(ep2DlBtn);
+    expect(
+      screen.queryByRole('dialog', { name: 'CONFERMA DOWNLOAD' })
+    ).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(DownloadService.getEpisodeDownloadStatus('frieren', 2)).toBe(
+        'completed'
+      );
+    });
+  });
+
+  it('probes queued episode sizes sequentially with shared detail cache, cap, and circuit breaker without mutating remoteUrl', async () => {
+    const activeProbeConcurrency: number[] = [];
+    let currentProbing = 0;
+
+    const probeFileSize = vi.fn(async (url: string) => {
+      currentProbing += 1;
+      activeProbeConcurrency.push(currentProbing);
+      await new Promise((r) => setTimeout(r, 10));
+      currentProbing -= 1;
+      if (url.includes('ep-1')) return 100 * 1024 * 1024;
+      if (url.includes('ep-2')) return 200 * 1024 * 1024;
+      return null;
+    });
+
+    const mockTransport = createMockTransport({ probeFileSize });
+    DownloadService.setTransportForTesting(mockTransport);
+
+    const detailSpy = vi
+      .spyOn(AnimeWorldScraper, 'getAnimeDetail')
+      .mockResolvedValue(makeDetail(4));
+    vi.spyOn(AnimeWorldScraper, 'resolveEpisodeVideo').mockImplementation(
+      async (ep) => ({
+        url: `https://cdn.example.com/ep-${ep.number}.mp4`,
+        format: 'mp4',
+        serverId: '9',
+        serverName: 'Server 9',
+        headers: { Referer: 'https://animeworld.ac/' },
+      })
+    );
+
+    desktopStorageAdapter.set(
+      'kuro_downloads_catalog',
+      JSON.stringify([
+        {
+          id: 'frieren-ep-1',
+          animeId: 'frieren',
+          animeTitle: 'Frieren',
+          animeThumbnail: 'thumb.jpg',
+          episodeNumber: 1,
+          episodeTitle: 'Episodio 1',
+          fileUri: '/app_data/downloads/frieren/ep_1.mp4',
+          remoteUrl: '',
+          format: 'mp4',
+          totalBytes: 0,
+          downloadedBytes: 0,
+          progress: 0,
+          status: 'queued',
+          createdAt: 1000,
+        },
+        {
+          id: 'frieren-ep-2',
+          animeId: 'frieren',
+          animeTitle: 'Frieren',
+          animeThumbnail: 'thumb.jpg',
+          episodeNumber: 2,
+          episodeTitle: 'Episodio 2',
+          fileUri: '/app_data/downloads/frieren/ep_2.mp4',
+          remoteUrl: '',
+          format: 'mp4',
+          totalBytes: 0,
+          downloadedBytes: 0,
+          progress: 0,
+          status: 'queued',
+          createdAt: 2000,
+        },
+        {
+          id: 'frieren-ep-3',
+          animeId: 'frieren',
+          animeTitle: 'Frieren',
+          animeThumbnail: 'thumb.jpg',
+          episodeNumber: 3,
+          episodeTitle: 'Episodio 3',
+          fileUri: '/app_data/downloads/frieren/ep_3.mp4',
+          remoteUrl: '',
+          format: 'mp4',
+          totalBytes: 0,
+          downloadedBytes: 0,
+          progress: 0,
+          status: 'queued',
+          createdAt: 3000,
+        },
+      ])
+    );
+    DownloadService.reloadFromStorage();
+
+    await DownloadService.probeQueuedSizes({ maxItems: 2, delayMs: 0 });
+
+    // Sequential invariant + shared getAnimeDetail call + maxItems cap respected
+    expect(Math.max(...activeProbeConcurrency)).toBe(1);
+    expect(detailSpy).toHaveBeenCalledTimes(1);
+    expect(probeFileSize).toHaveBeenCalledTimes(2);
+
+    const ep1 = DownloadService.getDownloadItem('frieren-ep-1');
+    const ep2 = DownloadService.getDownloadItem('frieren-ep-2');
+    const ep3 = DownloadService.getDownloadItem('frieren-ep-3');
+    expect(ep1?.totalBytes).toBe(100 * 1024 * 1024);
+    expect(ep1?.sizeProbeStatus).toBe('known');
+    expect(ep1?.remoteUrl).toBe(''); // Never persist transient CDN URLs
+    expect(ep2?.totalBytes).toBe(200 * 1024 * 1024);
+    expect(ep2?.sizeProbeStatus).toBe('known');
+    expect(ep3?.totalBytes).toBe(0);
+    expect(ep3?.sizeProbeStatus).toBe('idle');
+
+    // UI displays clean queued labels + series total summary
+    renderWithProviders(<DownloadsView onBack={vi.fn()} />);
+    expect(await screen.findByText('PESO: 100.0 MB')).toBeInTheDocument();
+    expect(screen.getByText('PESO: 200.0 MB')).toBeInTheDocument();
+    expect(screen.getByText(/300\.0 MB \(2\/3\)/i)).toBeInTheDocument();
+  });
+
+  it('opens circuit breaker after consecutive probe errors without blocking real downloads', async () => {
+    const probeFileSize = vi.fn(async () => {
+      throw new Error('HTTP 429');
+    });
+    const mockTransport = createMockTransport({ probeFileSize });
+    DownloadService.setTransportForTesting(mockTransport);
+
+    vi.spyOn(AnimeWorldScraper, 'getAnimeDetail').mockResolvedValue(makeDetail(3));
+    vi.spyOn(AnimeWorldScraper, 'resolveEpisodeVideo').mockImplementation(
+      async (ep) => ({
+        url: `https://cdn.example.com/ep-${ep.number}.mp4`,
+        format: 'mp4',
+        serverId: '9',
+        serverName: 'Server 9',
+        headers: {},
+      })
+    );
+
+    desktopStorageAdapter.set(
+      'kuro_downloads_catalog',
+      JSON.stringify([1, 2, 3].map((n) => ({
+        id: `frieren-ep-${n}`,
+        animeId: 'frieren',
+        animeTitle: 'Frieren',
+        animeThumbnail: 'thumb.jpg',
+        episodeNumber: n,
+        episodeTitle: `Episodio ${n}`,
+        fileUri: `/app_data/downloads/frieren/ep_${n}.mp4`,
+        remoteUrl: '',
+        format: 'mp4',
+        totalBytes: 0,
+        downloadedBytes: 0,
+        progress: 0,
+        status: 'queued',
+        createdAt: n * 1000,
+      })))
+    );
+    DownloadService.reloadFromStorage();
+
+    await DownloadService.probeQueuedSizes({ maxItems: 3, delayMs: 0 });
+    expect(probeFileSize).toHaveBeenCalledTimes(2);
+    expect(DownloadService.getDownloadItem('frieren-ep-1')?.sizeProbeStatus).toBe('unavailable');
+    expect(DownloadService.getDownloadItem('frieren-ep-2')?.sizeProbeStatus).toBe('unavailable');
+    expect(DownloadService.getDownloadItem('frieren-ep-3')?.sizeProbeStatus).toBe('idle');
+  });
+
+  it('displays live download speed while downloading and clears it when done', async () => {
+    const deferred: { resolve: (() => void) | null } = { resolve: null };
+    const mockTransport = createMockTransport({
+      startTransfer: vi.fn(async (req, onProgress) => {
+        onProgress(5 * 1024 * 1024, 100 * 1024 * 1024, 5, 3.5 * 1024 * 1024);
+        await new Promise<void>((resolve) => {
+          deferred.resolve = resolve;
+        });
+        return {
+          id: req.id,
+          status: 'completed' as const,
+          filePath: `/downloads/${req.animeId}/ep_${req.episodeNumber}.mp4`,
+          downloadedBytes: 100 * 1024 * 1024,
+          totalBytes: 100 * 1024 * 1024,
+        };
+      }),
+    });
+    DownloadService.setTransportForTesting(mockTransport);
+
+    vi.spyOn(AnimeWorldScraper, 'getAnimeDetail').mockResolvedValue(makeDetail(1));
+    vi.spyOn(AnimeWorldScraper, 'resolveEpisodeVideo').mockResolvedValue({
+      url: 'https://cdn.example.com/ep-1.mp4',
+      format: 'mp4',
+      serverId: '9',
+      serverName: 'Server 9',
+      headers: {},
+    });
+
+    renderWithProviders(<DownloadsView onBack={vi.fn()} />);
+    await DownloadService.startDownload(
+      { id: 'frieren', title: 'Frieren', thumbnail: 'thumb.jpg' },
+      makeEpisodes(1)[0],
+      '9'
+    );
+
+    expect(await screen.findByText(/3\.5 MB\/s/i)).toBeInTheDocument();
+    expect(DownloadService.getDownloadItem('frieren-ep-1')?.speedBytesPerSec).toBe(
+      3.5 * 1024 * 1024
+    );
+
+    deferred.resolve?.();
+    await waitFor(() => {
+      expect(DownloadService.getEpisodeDownloadStatus('frieren', 1)).toBe(
+        'completed'
+      );
+    });
+    expect(DownloadService.getDownloadItem('frieren-ep-1')?.speedBytesPerSec).toBe(0);
   });
 });

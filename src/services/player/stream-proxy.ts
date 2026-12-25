@@ -172,13 +172,19 @@ export async function setDesktopFullscreen(enabled: boolean): Promise<boolean> {
   }
 }
 
-export async function setDesktopPipWindow(enabled: boolean): Promise<boolean> {
+export async function setDesktopPipWindow(
+  enabled: boolean,
+  restoreFullscreen = true
+): Promise<boolean> {
   if (!isTauriRuntime()) {
     return enabled;
   }
   try {
     const { invoke } = await import('@tauri-apps/api/core');
-    return await invoke<boolean>('set_desktop_pip_window', { enabled });
+    return await invoke<boolean>('set_desktop_pip_window', {
+      enabled,
+      restoreFullscreen,
+    });
   } catch {
     return enabled;
   }

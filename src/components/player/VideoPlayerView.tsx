@@ -151,6 +151,10 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
   const hasResumedRef = React.useRef(false);
   const userWantsPlaybackRef = React.useRef(true);
   const isScrubbingRef = React.useRef(false);
+  const isMainMediaReadyRef = React.useRef(false);
+  const isSeekingRef = React.useRef(false);
+  const isFullscreenRef = React.useRef(false);
+  const isPipModeRef = React.useRef(false);
   const playerStatusRef = React.useRef<PlayerStatusLike>('loading');
   const currentTimeRef = React.useRef(0);
   const durationRef = React.useRef(0);
@@ -387,6 +391,8 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
     softKickAttemptedRef.current = false;
     stallReloadAttemptsRef.current = 0;
     resolvedDataIdRef.current = episodeDataId || undefined;
+    isMainMediaReadyRef.current = false;
+    isSeekingRef.current = false;
     setIsMainMediaReady(false);
 
     const saved = AppStorage.getWatchProgress(animeId, episodeNumber);
@@ -405,6 +411,8 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
       }
 
       setIsLoadingSource(true);
+      isMainMediaReadyRef.current = false;
+      isSeekingRef.current = false;
       setIsMainMediaReady(false);
       setSourceError(null);
       setShowManualReload(false);
@@ -470,9 +478,6 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
             (c) => c.animeId === animeId && c.episodeNumber === episodeNumber
           )?.dataId;
 
-        // Kick off animeDetail fetch in parallel (non-blocking) for episodes list, AniSkip & metadata
-        void ensureDetailFetch();
-
         let direct = null;
         if (cachedEp?.dataId || fastDataId) {
           const fastEp: Episode =
@@ -528,6 +533,9 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
         setStreamFormat(direct.format === 'hls' || direct.url.includes('.m3u8') ? 'hls' : 'mp4');
         setPlayableUrl(proxied);
         setIsLoadingSource(false);
+        // Populate episode list, synopsis and MAL ID in background after stream resolution
+        // so cold session cookies/TLS do not contend with the initial episode info request.
+        void ensureDetailFetch();
       } catch (err: unknown) {
         if (requestId !== loadRequestIdRef.current) return;
         const msg = err instanceof Error ? err.message : 'Errore caricamento stream';
@@ -554,8 +562,19 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
     }
 
     let fallbackHlsAttempt = false;
+    const isResumingMp4 =
+      streamFormat !== 'hls' && pendingResumePositionRef.current > 0;
     if (streamFormat === 'hls' && Hls.isSupported()) {
-      const hls = new Hls({ enableWorker: true, backBufferLength: 30 });
+      const resumeStart =
+        pendingResumePositionRef.current > 0 ? pendingResumePositionRef.current : -1;
+      if (resumeStart > 0) {
+        hasResumedRef.current = true;
+      }
+      const hls = new Hls({
+        enableWorker: true,
+        backBufferLength: 30,
+        startPosition: resumeStart,
+      });
       hlsRef.current = hls;
       hls.on(Hls.Events.ERROR, (_evt, data) => {
         if (!data.fatal) return;
@@ -583,7 +602,10 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
     userWantsPlaybackRef.current = true;
     lastAdvanceTimestampRef.current = Date.now();
     lastAdvanceTimeRef.current = currentTimeRef.current;
-    videoEl.play().catch(() => {});
+    // On MP4 resume, wait for loadedmetadata so we seek to the saved position before decoding frame 0.
+    if (!isResumingMp4) {
+      videoEl.play().catch(() => {});
+    }
 
     return () => {
       if (hlsRef.current) {
@@ -691,6 +713,8 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
         isBuffering,
         softKickAttempted: softKickAttemptedRef.current,
         reloadAttempts: stallReloadAttemptsRef.current,
+        isInitialLoad: !isMainMediaReadyRef.current,
+        isSeeking: Boolean(videoEl.seeking || isSeekingRef.current),
       });
 
       if (evalRes.advanced) {
@@ -739,8 +763,17 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
 
   // Auto-enter fullscreen on player mount if enabled in Appearance settings
   React.useEffect(() => {
-    if (!isPipMode && AppStorage.getSettings().launchPlayerFullscreen) {
+    let cancelled = false;
+    if (!isPipModeRef.current && AppStorage.getSettings().launchPlayerFullscreen) {
+      isFullscreenRef.current = true;
       void setDesktopFullscreen(true).then((active) => {
+        if (cancelled) {
+          if (active) {
+            void setDesktopFullscreen(false);
+          }
+          return;
+        }
+        isFullscreenRef.current = active;
         setIsFullscreen(active);
         if (active) {
           fullscreenEnteredAtRef.current = Date.now();
@@ -751,9 +784,12 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
         }
       });
     }
+    return () => {
+      cancelled = true;
+    };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Cleanup on unmount (restores window fullscreen/PiP state & saves+flushes final progress safely)
+  // Cleanup on unmount (restores window fullscreen/PiP state only when actually active & saves+flushes final progress safely)
   React.useEffect(() => {
     return () => {
       if (hudTimerRef.current) clearTimeout(hudTimerRef.current);
@@ -761,8 +797,14 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
       if (seekAccumRef.current.timer) clearTimeout(seekAccumRef.current.timer);
       if (!hasNavigatedRef.current) {
         saveProgressRef.current(currentTimeRef.current, durationRef.current, false, true);
-        void setDesktopPipWindow(false);
-        void setDesktopFullscreen(false);
+        if (isPipModeRef.current) {
+          isPipModeRef.current = false;
+          void setDesktopPipWindow(false, false);
+        }
+        if (isFullscreenRef.current) {
+          isFullscreenRef.current = false;
+          void setDesktopFullscreen(false);
+        }
         onPipModeChange?.(false);
       }
     };
@@ -813,7 +855,8 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
   }, []);
 
   const handleToggleFullscreen = React.useCallback(async () => {
-    const next = await setDesktopFullscreen(!isFullscreen);
+    const next = await setDesktopFullscreen(!isFullscreenRef.current);
+    isFullscreenRef.current = next;
     setIsFullscreen(next);
     if (next) {
       fullscreenEnteredAtRef.current = Date.now();
@@ -821,7 +864,7 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
     } else {
       fullscreenEnteredAtRef.current = 0;
     }
-  }, [isFullscreen, hideControlsImmediately]);
+  }, [hideControlsImmediately]);
 
   const handleOpenSeriesDetail = React.useCallback(() => {
     replace({
@@ -856,11 +899,17 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
   ]);
 
   const handleTogglePip = React.useCallback(async () => {
-    const next = !isPipMode;
-    await setDesktopPipWindow(next);
-    setIsPipMode(next);
-    onPipModeChange?.(next);
-  }, [isPipMode, onPipModeChange]);
+    const next = !isPipModeRef.current;
+    const active = await setDesktopPipWindow(next);
+    isPipModeRef.current = active;
+    setIsPipMode(active);
+    if (active && isFullscreenRef.current) {
+      isFullscreenRef.current = false;
+      setIsFullscreen(false);
+      fullscreenEnteredAtRef.current = 0;
+    }
+    onPipModeChange?.(active);
+  }, [onPipModeChange]);
 
   const handleOpenExternal = React.useCallback(
     async (choice: 'auto' | 'mpv' | 'vlc' = 'auto') => {
@@ -1132,12 +1181,29 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
             durationRef.current = dur;
             setDuration(dur);
           }
+          lastAdvanceTimestampRef.current = Date.now();
           if (!hasResumedRef.current && pendingResumePositionRef.current > 0) {
             hasResumedRef.current = true;
-            videoEl.currentTime = pendingResumePositionRef.current;
+            const clampedResume =
+              dur > 0
+                ? Math.min(Math.max(0, pendingResumePositionRef.current), Math.max(0, dur - 1))
+                : pendingResumePositionRef.current;
+            isSeekingRef.current = true;
+            videoEl.currentTime = clampedResume;
+            if (userWantsPlaybackRef.current) {
+              videoEl.play().catch(() => {});
+            }
           } else {
             hasResumedRef.current = true;
           }
+        }}
+        onSeeking={() => {
+          isSeekingRef.current = true;
+          lastAdvanceTimestampRef.current = Date.now();
+        }}
+        onSeeked={() => {
+          isSeekingRef.current = false;
+          lastAdvanceTimestampRef.current = Date.now();
         }}
         onTimeUpdate={handleVideoTimeUpdate}
         onPlay={() => {
@@ -1182,7 +1248,12 @@ export const VideoPlayerView: React.FC<VideoPlayerViewProps> = ({
         }}
         onCanPlay={() => {
           playerStatusRef.current = 'readyToPlay';
+          const wasReady = isMainMediaReadyRef.current;
+          isMainMediaReadyRef.current = true;
           setIsMainMediaReady(true);
+          if (!wasReady) {
+            lastAdvanceTimestampRef.current = Date.now();
+          }
           const next = resolveStatusChangeState({
             status: 'readyToPlay',
             hasError: false,

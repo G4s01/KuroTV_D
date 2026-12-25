@@ -2,13 +2,14 @@ import { registerLocalEpisodeResolver } from '@/services/player';
 import { AnimeWorldScraper } from '@/services/scraper';
 import { AppStorage } from '@/services/storage';
 import { isTauriRuntime } from '@/services/tauri/platform';
-import type { Episode } from '@/types';
+import type { AnimeDetail, Episode } from '@/types';
 import type {
   DownloadItem,
   DownloadListListener,
   DownloadProgressListener,
   DownloadSettings,
   DownloadSettingsListener,
+  DownloadSizeProbeStatus,
   DownloadStatus,
   DownloadedAnimeGroup,
   StorageUsageInfo,
@@ -17,10 +18,15 @@ import type {
 const STORAGE_KEY_CATALOG = 'kuro_downloads_catalog';
 const STORAGE_KEY_SETTINGS = 'kuro_download_settings';
 const MIN_VALID_FILE_BYTES = 16_384;
+const DEFAULT_MAX_AUTO_PROBE_ITEMS = 10;
+const DEFAULT_PROBE_DELAY_MS = 800;
+const DETAIL_CACHE_TTL_MS = 5 * 60 * 1000;
+const MAX_CONSECUTIVE_PROBE_FAILURES = 2;
 
 export const DEFAULT_DOWNLOAD_SETTINGS: DownloadSettings = {
   customDirectoryUri: null,
   wifiOnly: false,
+  confirmSingleEpisodeDownload: false,
 };
 
 export interface NativeTransferResult {
@@ -41,9 +47,18 @@ export interface DownloadTransport {
       headers: Record<string, string>;
       customDir: string | null;
     },
-    onProgress: (downloadedBytes: number, totalBytes: number, progress: number) => void
+    onProgress: (
+      downloadedBytes: number,
+      totalBytes: number,
+      progress: number,
+      speedBytesPerSec?: number
+    ) => void
   ) => Promise<NativeTransferResult>;
   interruptTransfer: (id: string, deletePartial: boolean) => Promise<boolean>;
+  probeFileSize?: (
+    url: string,
+    headers: Record<string, string>
+  ) => Promise<number | null>;
   checkLocalFile: (
     filePath: string,
     customDir: string | null
@@ -104,12 +119,14 @@ function createTauriDownloadTransport(): DownloadTransport {
           downloadedBytes: number;
           totalBytes: number;
           progress: number;
+          speedBytesPerSec?: number;
         }>('kuro://download-progress', (evt) => {
           if (evt.payload?.id === request.id) {
             onProgress(
               evt.payload.downloadedBytes,
               evt.payload.totalBytes,
-              evt.payload.progress
+              evt.payload.progress,
+              evt.payload.speedBytesPerSec
             );
           }
         });
@@ -127,6 +144,14 @@ function createTauriDownloadTransport(): DownloadTransport {
       return invoke<boolean>('download_interrupt_transfer', {
         id,
         deletePartial,
+      });
+    },
+
+    async probeFileSize(url, headers) {
+      const { invoke } = await import('@tauri-apps/api/core');
+      return invoke<number | null>('download_probe_file_size', {
+        url,
+        headers,
       });
     },
 
@@ -191,6 +216,14 @@ class DownloadManager {
   private cancelledItems: WeakSet<DownloadItem> = new WeakSet();
   private pausedItems: WeakSet<DownloadItem> = new WeakSet();
 
+  private sizeProbeStates: Map<string, DownloadSizeProbeStatus> = new Map();
+  private speedById: Map<string, number> = new Map();
+  private detailCache: Map<string, { detail: AnimeDetail; cachedAt: number }> =
+    new Map();
+  private isProbingSizes = false;
+  private consecutiveProbeFailures = 0;
+  private sizeProbeCircuitOpen = false;
+
   private progressListeners: Set<DownloadProgressListener> = new Set();
   private listListeners: Set<DownloadListListener> = new Set();
   private settingsListeners: Set<DownloadSettingsListener> = new Set();
@@ -228,6 +261,12 @@ class DownloadManager {
     this.activeDownloadId = null;
     this.activeExecutionToken = null;
     this.isProcessingQueue = false;
+    this.sizeProbeStates.clear();
+    this.speedById.clear();
+    this.detailCache.clear();
+    this.isProbingSizes = false;
+    this.consecutiveProbeFailures = 0;
+    this.sizeProbeCircuitOpen = false;
     this.loadSettings();
     this.loadCatalog();
     this.notifySettingsListeners();
@@ -260,8 +299,21 @@ class DownloadManager {
     }
   }
 
+  private withProbeStatus(item: DownloadItem): DownloadItem {
+    const sizeProbeStatus: DownloadSizeProbeStatus =
+      item.totalBytes > 0
+        ? 'known'
+        : this.sizeProbeStates.get(item.id) ?? 'idle';
+    const speedBytesPerSec =
+      item.status === 'downloading' ? this.speedById.get(item.id) ?? 0 : 0;
+    return { ...item, sizeProbeStatus, speedBytesPerSec };
+  }
+
   private saveCatalog(): void {
-    const list = Array.from(this.items.values());
+    const list = Array.from(this.items.values()).map(
+      ({ sizeProbeStatus: _omitProbe, speedBytesPerSec: _omitSpeed, ...rest }) =>
+        rest
+    );
     AppStorage.setObject(STORAGE_KEY_CATALOG, list);
     this.notifyListListeners();
   }
@@ -284,7 +336,7 @@ class DownloadManager {
   }
 
   private notifyProgressListeners(item: DownloadItem): void {
-    const copy = { ...item };
+    const copy = this.withProbeStatus(item);
     for (const listener of this.progressListeners) {
       try {
         listener(copy);
@@ -322,6 +374,11 @@ class DownloadManager {
 
   public setWifiOnly(wifiOnly: boolean): void {
     this.settings.wifiOnly = wifiOnly;
+    this.saveSettings();
+  }
+
+  public setConfirmSingleEpisodeDownload(enabled: boolean): void {
+    this.settings.confirmSingleEpisodeDownload = enabled;
     this.saveSettings();
   }
 
@@ -385,13 +442,13 @@ class DownloadManager {
 
   public getAllDownloads(): DownloadItem[] {
     return Array.from(this.items.values())
-      .map((item) => ({ ...item }))
+      .map((item) => this.withProbeStatus(item))
       .sort((a, b) => a.createdAt - b.createdAt);
   }
 
   public getDownloadItem(id: string): DownloadItem | undefined {
     const item = this.items.get(id);
-    return item ? { ...item } : undefined;
+    return item ? this.withProbeStatus(item) : undefined;
   }
 
   public isEpisodeDownloaded(animeId: string, episodeNumber: number): boolean {
@@ -649,6 +706,7 @@ class DownloadManager {
     this.pausedItems.add(item);
     item.status = 'paused';
     item.error = undefined;
+    this.speedById.delete(id);
 
     const wasActive = this.activeDownloadId === id;
     if (wasActive) {
@@ -696,6 +754,8 @@ class DownloadManager {
     }
 
     this.items.delete(id);
+    this.sizeProbeStates.delete(id);
+    this.speedById.delete(id);
     this.saveCatalog();
 
     if (this.transport) {
@@ -736,6 +796,8 @@ class DownloadManager {
         this.activeExecutionToken = null;
       }
       this.items.delete(item.id);
+      this.sizeProbeStates.delete(item.id);
+      this.speedById.delete(item.id);
     }
 
     this.saveCatalog();
@@ -816,6 +878,11 @@ class DownloadManager {
     this.activeDownloadId = null;
     this.activeExecutionToken = null;
     this.items.clear();
+    this.sizeProbeStates.clear();
+    this.speedById.clear();
+    this.detailCache.clear();
+    this.consecutiveProbeFailures = 0;
+    this.sizeProbeCircuitOpen = false;
     this.saveCatalog();
 
     if (this.transport) {
@@ -860,17 +927,164 @@ class DownloadManager {
     }
   }
 
+  private async getCachedAnimeDetail(animeId: string): Promise<AnimeDetail> {
+    const cached = this.detailCache.get(animeId);
+    if (cached && Date.now() - cached.cachedAt < DETAIL_CACHE_TTL_MS) {
+      return cached.detail;
+    }
+    const detail = await AnimeWorldScraper.getAnimeDetail(animeId);
+    this.detailCache.set(animeId, { detail, cachedAt: Date.now() });
+    return detail;
+  }
+
+  private waitWithAbort(ms: number, signal?: AbortSignal): Promise<boolean> {
+    if (ms <= 0) return Promise.resolve(!signal?.aborted);
+    if (signal?.aborted) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        signal?.removeEventListener('abort', onAbort);
+        resolve(true);
+      }, ms);
+      const onAbort = () => {
+        clearTimeout(timer);
+        resolve(false);
+      };
+      signal?.addEventListener('abort', onAbort, { once: true });
+    });
+  }
+
+  /**
+   * Sequentially probes remote file sizes for queued/paused episodes with unknown size.
+   * Safe against rate limits (concurrency 1 + delay + cached anime detail + circuit breaker)
+   * and NEVER persists transient CDN URLs back onto DownloadItem.remoteUrl.
+   */
+  public async probeQueuedSizes(options?: {
+    maxItems?: number;
+    delayMs?: number;
+    signal?: AbortSignal;
+  }): Promise<void> {
+    if (
+      !this.transport?.probeFileSize ||
+      this.isProbingSizes ||
+      this.sizeProbeCircuitOpen ||
+      options?.signal?.aborted
+    ) {
+      return;
+    }
+
+    const maxItems = Math.max(
+      1,
+      options?.maxItems ?? DEFAULT_MAX_AUTO_PROBE_ITEMS
+    );
+    const delayMs = options?.delayMs ?? DEFAULT_PROBE_DELAY_MS;
+    const probeFn = this.transport.probeFileSize.bind(this.transport);
+
+    this.isProbingSizes = true;
+    try {
+      const candidates = Array.from(this.items.values())
+        .filter((item) => {
+          if (item.status !== 'queued' && item.status !== 'paused') return false;
+          if (item.totalBytes > 0) return false;
+          const state = this.sizeProbeStates.get(item.id) ?? 'idle';
+          return state === 'idle';
+        })
+        .sort((a, b) => a.createdAt - b.createdAt)
+        .slice(0, maxItems);
+
+      for (let i = 0; i < candidates.length; i++) {
+        if (options?.signal?.aborted || this.sizeProbeCircuitOpen) break;
+
+        const item = candidates[i];
+        const isStillEligible = () =>
+          !this.cancelledItems.has(item) &&
+          this.items.get(item.id) === item &&
+          (item.status === 'queued' || item.status === 'paused') &&
+          item.totalBytes <= 0;
+
+        if (!isStillEligible()) continue;
+
+        this.sizeProbeStates.set(item.id, 'probing');
+        this.notifyProgressListeners(item);
+
+        try {
+          const detail = await this.getCachedAnimeDetail(item.animeId);
+          if (options?.signal?.aborted || !isStillEligible()) {
+            if (!isStillEligible() && item.totalBytes <= 0) {
+              this.sizeProbeStates.delete(item.id);
+            } else if (options?.signal?.aborted && isStillEligible()) {
+              this.sizeProbeStates.set(item.id, 'idle');
+              this.notifyProgressListeners(item);
+            }
+            if (options?.signal?.aborted) break;
+            continue;
+          }
+
+          const resolved = await this.resolveDirectMp4Source(
+            item.animeId,
+            item.episodeNumber,
+            undefined,
+            item.preferredServerId,
+            detail
+          );
+          if (options?.signal?.aborted || !isStillEligible()) {
+            if (options?.signal?.aborted && isStillEligible()) {
+              this.sizeProbeStates.set(item.id, 'idle');
+              this.notifyProgressListeners(item);
+            }
+            if (options?.signal?.aborted) break;
+            continue;
+          }
+
+          const probedBytes = await probeFn(resolved.url, resolved.headers);
+          if (!isStillEligible()) continue;
+
+          this.consecutiveProbeFailures = 0;
+          if (typeof probedBytes === 'number' && probedBytes > 0) {
+            item.totalBytes = probedBytes;
+            this.sizeProbeStates.set(item.id, 'known');
+            this.saveCatalog();
+            this.notifyProgressListeners(item);
+          } else {
+            this.sizeProbeStates.set(item.id, 'unavailable');
+            this.notifyProgressListeners(item);
+          }
+        } catch {
+          if (isStillEligible()) {
+            this.sizeProbeStates.set(item.id, 'unavailable');
+            this.notifyProgressListeners(item);
+          }
+          this.consecutiveProbeFailures += 1;
+          if (this.consecutiveProbeFailures >= MAX_CONSECUTIVE_PROBE_FAILURES) {
+            this.sizeProbeCircuitOpen = true;
+            break;
+          }
+        }
+
+        if (i < candidates.length - 1) {
+          const shouldContinue = await this.waitWithAbort(
+            delayMs,
+            options?.signal
+          );
+          if (!shouldContinue) break;
+        }
+      }
+    } finally {
+      this.isProbingSizes = false;
+    }
+  }
+
   private async resolveDirectMp4Source(
     animeId: string,
     episodeNumber: number,
     existingUrl?: string,
-    preferredServerId?: string
+    preferredServerId?: string,
+    detailOverride?: AnimeDetail
   ): Promise<{ url: string; headers: Record<string, string> }> {
     if (existingUrl && !existingUrl.toLowerCase().includes('.m3u8')) {
       return { url: existingUrl, headers: {} };
     }
 
-    const detail = await AnimeWorldScraper.getAnimeDetail(animeId);
+    const detail = detailOverride ?? (await AnimeWorldScraper.getAnimeDetail(animeId));
     const matchedEp = detail.episodes?.find((e) => e.number === episodeNumber);
     if (!matchedEp) {
       throw new Error('Episodio non trovato nel catalogo');
@@ -970,11 +1184,14 @@ class DownloadManager {
           headers: resolved.headers,
           customDir: this.settings.customDirectoryUri,
         },
-        (downloadedBytes, totalBytes, progress) => {
+        (downloadedBytes, totalBytes, progress, speedBytesPerSec) => {
           if (wasInterrupted() || this.activeDownloadId !== item.id) return;
           item.downloadedBytes = downloadedBytes;
           if (totalBytes > 0) item.totalBytes = totalBytes;
           item.progress = progress;
+          if (typeof speedBytesPerSec === 'number' && speedBytesPerSec >= 0) {
+            this.speedById.set(item.id, speedBytesPerSec);
+          }
           this.notifyProgressListeners(item);
         }
       );
@@ -991,6 +1208,7 @@ class DownloadManager {
       item.status = 'completed';
       item.completedAt = Date.now();
       item.error = undefined;
+      this.speedById.delete(item.id);
 
       this.saveCatalog();
       this.notifyProgressListeners(item);
@@ -1007,6 +1225,7 @@ class DownloadManager {
       item.status = 'error';
       item.error =
         err instanceof Error ? err.message : 'Errore durante il download';
+      this.speedById.delete(item.id);
       this.saveCatalog();
       this.notifyProgressListeners(item);
 

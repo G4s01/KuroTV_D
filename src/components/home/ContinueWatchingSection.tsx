@@ -14,12 +14,14 @@ import styles from './home.module.css';
 export interface ContinueWatchingSectionProps {
   items: ContinueWatchingItem[];
   onItemPress: (item: ContinueWatchingItem) => void;
+  onItemHover?: (item: ContinueWatchingItem) => void;
   onRemoveItem: (item: ContinueWatchingItem) => void;
 }
 
 export const ContinueWatchingSection = React.memo(function ContinueWatchingSection({
   items,
   onItemPress,
+  onItemHover,
   onRemoveItem,
 }: ContinueWatchingSectionProps) {
   const { theme } = useTheme();
@@ -66,6 +68,8 @@ export const ContinueWatchingSection = React.memo(function ContinueWatchingSecti
               tabIndex={0}
               className={styles.continueCard}
               onClick={() => onItemPress(item)}
+              onMouseEnter={onItemHover ? () => onItemHover(item) : undefined}
+              onFocus={onItemHover ? () => onItemHover(item) : undefined}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();

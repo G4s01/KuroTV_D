@@ -7,8 +7,14 @@ import {
 } from '@/services/storage/app-storage';
 import { storage } from '@/services/storage/storage-adapter';
 import { normalizeColorInput } from './colorUtils';
-import { THEME_TOKEN_META, type CustomThemePreset, type ThemeTokenKey } from './customPresets';
 import {
+  THEME_TOKEN_META,
+  getCustomThemePresetById,
+  type CustomThemePreset,
+  type ThemeTokenKey,
+} from './customPresets';
+import {
+  THEME_PALETTES,
   resolveTheme,
   sanitizeCustomThemeColors,
   syncThemeCssVariables,
@@ -29,6 +35,8 @@ const STORAGE_KEYS = {
   CUSTOM_COLOR: 'kuro.theme.customColor',
   CUSTOM_BG_DARK: 'kuro.theme.customBgDark',
   CUSTOM_BG_LIGHT: 'kuro.theme.customBgLight',
+  PRESET_ID: 'kuro.theme.presetId',
+  PRESET_BG: 'kuro.theme.presetBg',
 } as const;
 
 const TOKEN_ALPHA_MAP = new Map<ThemeTokenKey, boolean>(
@@ -117,6 +125,16 @@ function persistModeFoucKeys(family: ThemeFamily, mode: ThemeMode): void {
   if (family === 'custom') safeSetStorage(STORAGE_KEYS.CUSTOM_MODE, mode);
 }
 
+function persistPresetFoucKeys(preset: CustomThemePreset | null): void {
+  if (preset) {
+    safeSetStorage(STORAGE_KEYS.PRESET_ID, preset.id);
+    safeSetStorage(STORAGE_KEYS.PRESET_BG, preset.colors.background);
+  } else {
+    safeRemoveStorage(STORAGE_KEYS.PRESET_ID);
+    safeRemoveStorage(STORAGE_KEYS.PRESET_BG);
+  }
+}
+
 function persistCustomFoucKeys(palettes: CustomThemePalettes, activeMode: ThemeMode): void {
   const activePrimary =
     palettes[activeMode].primary ?? (activeMode === 'light' ? '#2563EB' : '#3B82F6');
@@ -134,10 +152,15 @@ function persistCustomFoucKeys(palettes: CustomThemePalettes, activeMode: ThemeM
   }
 }
 
-function persistThemeToAppStorage(family: ThemeFamily, mode: ThemeMode): void {
+function persistThemeToAppStorage(
+  family: ThemeFamily,
+  mode: ThemeMode,
+  presetId: string | null = null
+): void {
   const partial: Partial<AppSettings> = {
     themeFamily: toStorageFamily(family),
     themeMode: mode === 'light' ? 'light' : 'oled',
+    themePresetId: presetId ?? '',
   };
   if (family === 'pikachu') partial.pikachuMode = mode;
   if (family === 'orchid') partial.orchidMode = mode;
@@ -149,6 +172,7 @@ function persistThemeToAppStorage(family: ThemeFamily, mode: ThemeMode): void {
 function readInitialThemeState(): {
   family: ThemeFamily;
   mode: ThemeMode;
+  presetId: string | null;
   customPalettes: CustomThemePalettes;
 } {
   const hasPersistedSettings =
@@ -169,14 +193,18 @@ function readInitialThemeState(): {
         : 'oled';
   }
 
-  const mode = readModeFromSettings(settings, family);
+  const rawPresetId =
+    (hasPersistedSettings ? settings.themePresetId : undefined) ||
+    safeGetStorage(STORAGE_KEYS.PRESET_ID);
+  const validPreset = family === 'custom' ? undefined : getCustomThemePresetById(rawPresetId);
+  const presetId = validPreset ? validPreset.id : null;
+  const mode = validPreset ? validPreset.mode : readModeFromSettings(settings, family);
 
   const darkRaw = AppStorage.getCustomThemePalette('dark');
   const lightRaw = AppStorage.getCustomThemePalette('light');
   const darkSanitized = sanitizeCustomThemeColors(darkRaw);
   const lightSanitized = sanitizeCustomThemeColors(lightRaw);
 
-  // Fallback for pure browser-localStorage legacy customColor when AppStorage has no custom map
   if (
     Object.keys(darkSanitized).length === 0 &&
     !storage.contains(StorageKeys.CUSTOM_COLORS_CUSTOM_DARK) &&
@@ -191,6 +219,7 @@ function readInitialThemeState(): {
   return {
     family,
     mode,
+    presetId,
     customPalettes: {
       dark: darkSanitized,
       light: lightSanitized,
@@ -207,10 +236,13 @@ export interface ThemeContextValue {
   theme: AppTheme;
   family: ThemeFamily;
   mode: ThemeMode;
+  activePresetId: string | null;
+  activeThemeName: string;
   customColor: string;
   customColors: Partial<ThemeColors>;
   customPalettes: CustomThemePalettes;
   selectThemeFamily: (nextFamily: ThemeFamily) => void;
+  selectPresetTheme: (presetId: string) => void;
   setThemeMode: (nextMode: ThemeMode) => void;
   toggleThemeMode: () => void;
   setCustomColor: (hexColor: string) => void;
@@ -223,17 +255,57 @@ export interface ThemeContextValue {
   cloneCurrentThemeToCustom: () => void;
 }
 
+function buildResolvedTheme(
+  family: ThemeFamily,
+  mode: ThemeMode,
+  presetId: string | null,
+  customPalettes: CustomThemePalettes
+): AppTheme {
+  if (family !== 'custom' && presetId) {
+    const preset = getCustomThemePresetById(presetId);
+    if (preset) {
+      return {
+        family,
+        mode: preset.mode,
+        colors: { ...preset.colors },
+      };
+    }
+  }
+  const activeCustom = customPalettes[mode];
+  return resolveTheme(
+    family,
+    mode,
+    family === 'custom' ? activeCustom : activeCustom.primary ?? '#3B82F6'
+  );
+}
+
+function resolveActiveThemeName(family: ThemeFamily, presetId: string | null): string {
+  if (family !== 'custom' && presetId) {
+    const preset = getCustomThemePresetById(presetId);
+    if (preset) return preset.name;
+  }
+  return THEME_PALETTES.find((item) => item.id === family)?.name || 'OLED PURO';
+}
+
 const initial = readInitialThemeState();
-const defaultTheme = resolveTheme(initial.family, initial.mode, initial.customPalettes[initial.mode]);
+const defaultTheme = buildResolvedTheme(
+  initial.family,
+  initial.mode,
+  initial.presetId,
+  initial.customPalettes
+);
 
 export const ThemeContext = React.createContext<ThemeContextValue>({
   theme: defaultTheme,
   family: initial.family,
   mode: initial.mode,
+  activePresetId: initial.presetId,
+  activeThemeName: resolveActiveThemeName(initial.family, initial.presetId),
   customColor: defaultTheme.colors.primary,
   customColors: initial.customPalettes[initial.mode],
   customPalettes: initial.customPalettes,
   selectThemeFamily: () => {},
+  selectPresetTheme: () => {},
   setThemeMode: () => {},
   toggleThemeMode: () => {},
   setCustomColor: () => {},
@@ -250,15 +322,18 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [initialState] = React.useState(readInitialThemeState);
   const [family, setFamily] = React.useState<ThemeFamily>(initialState.family);
   const [mode, setMode] = React.useState<ThemeMode>(initialState.mode);
+  const [presetId, setPresetId] = React.useState<string | null>(initialState.presetId);
   const [customPalettes, setCustomPalettes] = React.useState<CustomThemePalettes>(
     initialState.customPalettes
   );
 
   const familyRef = React.useRef(family);
   const modeRef = React.useRef(mode);
+  const presetIdRef = React.useRef(presetId);
   const palettesRef = React.useRef(customPalettes);
   familyRef.current = family;
   modeRef.current = mode;
+  presetIdRef.current = presetId;
   palettesRef.current = customPalettes;
 
   const activeCustomColors = customPalettes[mode];
@@ -266,8 +341,13 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     activeCustomColors.primary ?? (mode === 'light' ? '#2563EB' : '#3B82F6');
 
   const theme = React.useMemo(
-    () => resolveTheme(family, mode, family === 'custom' ? activeCustomColors : customColor),
-    [family, mode, activeCustomColors, customColor]
+    () => buildResolvedTheme(family, mode, presetId, customPalettes),
+    [family, mode, presetId, customPalettes]
+  );
+
+  const activeThemeName = React.useMemo(
+    () => resolveActiveThemeName(family, presetId),
+    [family, presetId]
   );
 
   React.useLayoutEffect(() => {
@@ -277,13 +357,18 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   React.useEffect(() => {
     return AppStorage.addSettingsListener((settings) => {
       const nextFamily = fromStorageFamily(settings.themeFamily);
-      const nextMode = readModeFromSettings(settings, nextFamily);
+      const validPreset =
+        nextFamily === 'custom' ? undefined : getCustomThemePresetById(settings.themePresetId);
+      const nextPresetId = validPreset ? validPreset.id : null;
+      const nextMode = validPreset ? validPreset.mode : readModeFromSettings(settings, nextFamily);
 
       setFamily((prev) => (prev === nextFamily ? prev : nextFamily));
+      setPresetId((prev) => (prev === nextPresetId ? prev : nextPresetId));
       setMode((prev) => (prev === nextMode ? prev : nextMode));
 
       safeSetStorage(STORAGE_KEYS.FAMILY, nextFamily);
       persistModeFoucKeys(nextFamily, nextMode);
+      persistPresetFoucKeys(validPreset ?? null);
     });
   }, []);
 
@@ -300,37 +385,100 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const selectThemeFamily = React.useCallback((nextFamily: ThemeFamily) => {
     const currentFamily = familyRef.current;
     const currentMode = modeRef.current;
+    const currentPresetId = presetIdRef.current;
 
-    if (nextFamily === currentFamily) {
+    // If clicking the currently active core theme (and no preset is active), toggle Dark <-> Light
+    if (nextFamily === currentFamily && !currentPresetId) {
       const toggled: ThemeMode = currentMode === 'dark' ? 'light' : 'dark';
       modeRef.current = toggled;
       setMode(toggled);
       persistModeFoucKeys(currentFamily, toggled);
       persistCustomFoucKeys(palettesRef.current, toggled);
-      persistThemeToAppStorage(currentFamily, toggled);
+      persistThemeToAppStorage(currentFamily, toggled, null);
       return;
     }
 
     const settings = AppStorage.getSettings();
     const storedMode = readModeFromSettings(settings, nextFamily);
     familyRef.current = nextFamily;
+    presetIdRef.current = null;
     modeRef.current = storedMode;
     setFamily(nextFamily);
+    setPresetId(null);
     setMode(storedMode);
     safeSetStorage(STORAGE_KEYS.FAMILY, nextFamily);
     persistModeFoucKeys(nextFamily, storedMode);
+    persistPresetFoucKeys(null);
     persistCustomFoucKeys(palettesRef.current, storedMode);
-    persistThemeToAppStorage(nextFamily, storedMode);
+    persistThemeToAppStorage(nextFamily, storedMode, null);
   }, []);
 
   const setThemeMode = React.useCallback((nextMode: ThemeMode) => {
     const currentFamily = familyRef.current;
+    const currentPreset = getCustomThemePresetById(presetIdRef.current);
+
+    if (currentPreset && currentPreset.mode !== nextMode) {
+      const paired = getCustomThemePresetById(currentPreset.pairedPresetId);
+      if (paired && paired.mode === nextMode) {
+        familyRef.current = 'oled';
+        presetIdRef.current = paired.id;
+        modeRef.current = nextMode;
+        setFamily('oled');
+        setPresetId(paired.id);
+        setMode(nextMode);
+        safeSetStorage(STORAGE_KEYS.FAMILY, 'oled');
+        persistModeFoucKeys('oled', nextMode);
+        persistPresetFoucKeys(paired);
+        persistThemeToAppStorage('oled', nextMode, paired.id);
+        return;
+      }
+
+      // No paired preset for target mode: switch cleanly to base theme in target mode
+      familyRef.current = 'oled';
+      presetIdRef.current = null;
+      modeRef.current = nextMode;
+      setFamily('oled');
+      setPresetId(null);
+      setMode(nextMode);
+      safeSetStorage(STORAGE_KEYS.FAMILY, 'oled');
+      persistModeFoucKeys('oled', nextMode);
+      persistPresetFoucKeys(null);
+      persistThemeToAppStorage('oled', nextMode, null);
+      return;
+    }
+
     modeRef.current = nextMode;
     setMode(nextMode);
     persistModeFoucKeys(currentFamily, nextMode);
     persistCustomFoucKeys(palettesRef.current, nextMode);
-    persistThemeToAppStorage(currentFamily, nextMode);
+    persistThemeToAppStorage(currentFamily, nextMode, presetIdRef.current);
   }, []);
+
+  const selectPresetTheme = React.useCallback(
+    (nextPresetId: string) => {
+      const preset = getCustomThemePresetById(nextPresetId);
+      if (!preset) return;
+
+      // Clicking the already active preset switches mode (to its pair or base opposite mode)
+      if (presetIdRef.current === preset.id && familyRef.current !== 'custom') {
+        const toggled: ThemeMode = preset.mode === 'dark' ? 'light' : 'dark';
+        setThemeMode(toggled);
+        return;
+      }
+
+      familyRef.current = 'oled';
+      presetIdRef.current = preset.id;
+      modeRef.current = preset.mode;
+      setFamily('oled');
+      setPresetId(preset.id);
+      setMode(preset.mode);
+      safeSetStorage(STORAGE_KEYS.FAMILY, 'oled');
+      persistModeFoucKeys('oled', preset.mode);
+      persistPresetFoucKeys(preset);
+      persistThemeToAppStorage('oled', preset.mode, preset.id);
+    },
+    [setThemeMode]
+  );
 
   const toggleThemeMode = React.useCallback(() => {
     const toggled: ThemeMode = modeRef.current === 'dark' ? 'light' : 'dark';
@@ -356,13 +504,16 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       setCustomPalettes(nextAll);
 
       const shouldCommit = options?.commit !== false;
-      if (familyRef.current !== 'custom') {
+      if (familyRef.current !== 'custom' || presetIdRef.current !== null) {
         familyRef.current = 'custom';
+        presetIdRef.current = null;
         setFamily('custom');
+        setPresetId(null);
         safeSetStorage(STORAGE_KEYS.FAMILY, 'custom');
         persistModeFoucKeys('custom', currentMode);
+        persistPresetFoucKeys(null);
         if (shouldCommit) {
-          persistThemeToAppStorage('custom', currentMode);
+          persistThemeToAppStorage('custom', currentMode, null);
         }
       }
       if (shouldCommit) {
@@ -392,6 +543,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       palettesRef.current = nextAll;
       setCustomPalettes(nextAll);
 
+      presetIdRef.current = null;
+      setPresetId(null);
       if (resolvedMode !== modeRef.current) {
         modeRef.current = resolvedMode;
         setMode(resolvedMode);
@@ -403,8 +556,9 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
       safeSetStorage(STORAGE_KEYS.FAMILY, 'custom');
       persistModeFoucKeys('custom', resolvedMode);
+      persistPresetFoucKeys(null);
       persistPalette(resolvedMode, sanitized);
-      persistThemeToAppStorage('custom', resolvedMode);
+      persistThemeToAppStorage('custom', resolvedMode, null);
     },
     [persistPalette]
   );
@@ -446,20 +600,20 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const cloneCurrentThemeToCustom = React.useCallback(() => {
-    const currentFamily = familyRef.current;
-    const currentMode = modeRef.current;
-    const resolved = resolveTheme(
-      currentFamily,
-      currentMode,
-      currentFamily === 'custom' ? palettesRef.current[currentMode] : undefined
+    const currentTheme = buildResolvedTheme(
+      familyRef.current,
+      modeRef.current,
+      presetIdRef.current,
+      palettesRef.current
     );
-    setCustomPalette({ ...resolved.colors }, currentMode);
+    setCustomPalette({ ...currentTheme.colors }, currentTheme.mode);
   }, [setCustomPalette]);
 
   const setCustomColor = React.useCallback(
     (hexColor: string) => {
       const currentMode = modeRef.current;
-      const fallback = palettesRef.current[currentMode].primary ?? (currentMode === 'light' ? '#2563EB' : '#3B82F6');
+      const fallback =
+        palettesRef.current[currentMode].primary ?? (currentMode === 'light' ? '#2563EB' : '#3B82F6');
       const normalized = normalizeHexColor(hexColor, fallback);
       setCustomToken('primary', normalized, { commit: true });
     },
@@ -471,10 +625,13 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       theme,
       family,
       mode,
+      activePresetId: presetId,
+      activeThemeName,
       customColor,
       customColors: activeCustomColors,
       customPalettes,
       selectThemeFamily,
+      selectPresetTheme,
       setThemeMode,
       toggleThemeMode,
       setCustomColor,
@@ -490,10 +647,13 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       theme,
       family,
       mode,
+      presetId,
+      activeThemeName,
       customColor,
       activeCustomColors,
       customPalettes,
       selectThemeFamily,
+      selectPresetTheme,
       setThemeMode,
       toggleThemeMode,
       setCustomColor,

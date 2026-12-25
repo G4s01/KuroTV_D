@@ -197,13 +197,21 @@ describe('AppearanceSettingsView & CustomThemeStudio UI', () => {
       </ThemeProvider>
     );
 
-    // Studio is hidden on default OLED preset
+    // Studio is hidden on default theme
     expect(screen.getByTestId('theme-live-preview')).toBeInTheDocument();
+    expect(screen.queryByTestId('custom-theme-studio')).not.toBeInTheDocument();
+
+    // Presets live in the main theme gallery and do NOT auto-open Custom Studio
+    fireEvent.click(screen.getByTestId('theme-palette-tokyo-night'));
+    expect(document.documentElement.style.getPropertyValue('--kuro-bg')).toBe('#0A0E17');
+    expect(document.documentElement.style.getPropertyValue('--kuro-primary')).toBe('#7AA2F7');
     expect(screen.queryByTestId('custom-theme-studio')).not.toBeInTheDocument();
 
     // Clone current preset directly into Custom Studio
     fireEvent.click(screen.getByTestId('theme-clone-to-custom-btn'));
     expect(screen.getByTestId('custom-theme-studio')).toBeInTheDocument();
+    // Preset strip is no longer duplicated inside the Custom Studio
+    expect(screen.queryByTestId('custom-preset-tokyo-night')).not.toBeInTheDocument();
 
     // All 19 tokens must be rendered
     for (const key of THEME_TOKEN_KEYS) {
@@ -241,20 +249,21 @@ describe('AppearanceSettingsView & CustomThemeStudio UI', () => {
     expect(hueSlider.value).toBe('180');
   });
 
-  it('applies presets, validates JSON import/export, resets single token & resets all via ConfirmModal', () => {
+  it('selects unified presets, clones into custom, validates JSON import/export, resets single token & resets all via ConfirmModal', () => {
     render(
       <ThemeProvider>
         <AppearanceSettingsView onBack={vi.fn()} />
       </ThemeProvider>
     );
 
-    fireEvent.click(screen.getByTestId('theme-palette-custom'));
-    expect(screen.getByTestId('custom-theme-studio')).toBeInTheDocument();
-
-    // Apply Tokyo Night preset
-    fireEvent.click(screen.getByTestId('custom-preset-tokyo-night'));
+    // Select Tokyo Night from the main gallery and clone it into Custom Studio
+    fireEvent.click(screen.getByTestId('theme-palette-tokyo-night'));
     expect(document.documentElement.style.getPropertyValue('--kuro-bg')).toBe('#0A0E17');
     expect(document.documentElement.style.getPropertyValue('--kuro-primary')).toBe('#7AA2F7');
+    expect(screen.queryByTestId('custom-theme-studio')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('theme-clone-to-custom-btn'));
+    expect(screen.getByTestId('custom-theme-studio')).toBeInTheDocument();
 
     // Reset single token (background back to #000000)
     fireEvent.click(screen.getByTestId('custom-token-reset-background'));
@@ -302,23 +311,46 @@ describe('AppearanceSettingsView & CustomThemeStudio UI', () => {
       </ThemeProvider>
     );
 
-    fireEvent.click(screen.getByTestId('theme-palette-custom'));
-    fireEvent.click(screen.getByTestId('custom-preset-emerald-oled'));
+    // Select Emerald from unified gallery, clone to custom dark
+    fireEvent.click(screen.getByTestId('theme-palette-emerald'));
     expect(document.documentElement.style.getPropertyValue('--kuro-primary')).toBe('#10B981');
+    fireEvent.click(screen.getByTestId('theme-clone-to-custom-btn'));
+    expect(screen.getByTestId('custom-theme-studio')).toBeInTheDocument();
 
     // Toggle to Light mode
     fireEvent.click(screen.getByTestId('theme-toggle-mode-btn'));
     expect(document.documentElement.getAttribute('data-theme-mode')).toBe('light');
     expect(document.documentElement.style.getPropertyValue('--kuro-bg')).toBe('#FFFFFF');
 
-    // Apply Light preset
-    fireEvent.click(screen.getByTestId('custom-preset-sakura-light'));
+    // Pick Sakura Light from unified gallery and clone into custom light
+    fireEvent.click(screen.getByTestId('theme-palette-sakura-light'));
     expect(document.documentElement.style.getPropertyValue('--kuro-bg')).toBe('#FFF7FA');
+    fireEvent.click(screen.getByTestId('theme-clone-to-custom-btn'));
 
-    // Toggle back to Dark mode -> Emerald is still intact
+    // Toggle back to Dark mode -> Emerald custom palette is still intact
     fireEvent.click(screen.getByTestId('theme-toggle-mode-btn'));
     expect(document.documentElement.getAttribute('data-theme-mode')).toBe('dark');
     expect(document.documentElement.style.getPropertyValue('--kuro-primary')).toBe('#10B981');
     expect(document.documentElement.style.getPropertyValue('--kuro-bg')).toBe('#000000');
+  });
+
+  it('pairs dark/light presets on mode toggle and omits OLED from generic appearance labels', () => {
+    render(
+      <ThemeProvider>
+        <AppearanceSettingsView onBack={vi.fn()} />
+      </ThemeProvider>
+    );
+
+    expect(screen.getByText('TEMI & PALETTE DINAMICA')).toBeInTheDocument();
+    expect(screen.getByTestId('theme-toggle-mode-btn')).toHaveTextContent('MODALITÀ: DARK');
+
+    fireEvent.click(screen.getByTestId('theme-palette-nord-dark'));
+    expect(document.documentElement.style.getPropertyValue('--kuro-primary')).toBe('#88C0D0');
+
+    // Toggling mode switches Nord Dark -> Nord Light automatically
+    fireEvent.click(screen.getByTestId('theme-toggle-mode-btn'));
+    expect(document.documentElement.getAttribute('data-theme-mode')).toBe('light');
+    expect(document.documentElement.style.getPropertyValue('--kuro-primary')).toBe('#3B6EA5');
+    expect(screen.getByTestId('theme-toggle-mode-btn')).toHaveTextContent('MODALITÀ: LIGHT');
   });
 });
