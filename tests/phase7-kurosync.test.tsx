@@ -16,20 +16,30 @@ import {
 } from '@/components';
 import { RouterProvider } from '@/router';
 import {
+  DEFAULT_DOWNLOAD_SETTINGS,
+  DownloadService,
+} from '@/services/downloads';
+import {
   AppStorage,
   StorageKeys,
   desktopStorageAdapter,
 } from '@/services/storage';
 import {
+  DEFAULT_NOTIFICATION_SETTINGS,
   KuroSyncClient,
   KuroSyncHttpError,
   SyncBrowserAuthService,
   SyncManager,
   buildSyncAuthorizeUrl,
   classifySyncError,
+  createCustomThemeEntry,
   isSyncAuthError,
   isSyncProxyBlockError,
   mergeLocalAndRemote,
+  mergeNotificationSettings,
+  mergeThemeSettings,
+  normalizeConfirmSingleEpisodeDownload,
+  normalizeNotificationSettings,
   normalizeSyncServerUrl,
   parseSyncAuthCallbackUrl,
   resetDeviceMetadataCacheForTesting,
@@ -1032,5 +1042,381 @@ describe('Phase 7: KuroSync Desktop Integration, Merge, Tombstones & UI', () => 
     expect(loginRes.ok).toBe(false);
     expect(eventRes.error).toContain('STATE CSRF');
     expect(loginRes.error).toContain('STATE CSRF');
+  });
+
+  it('does not fabricate themeSettings, notificationSettings, or confirmSingleEpisodeDownload on legacy payloads', () => {
+    const { state } = mergeLocalAndRemote(
+      {
+        favorites: [],
+        continueWatching: [],
+        watchHistory: [],
+        watchProgress: [],
+        sharedSettings: { autoplayNext: true },
+        searchHistory: [],
+      },
+      {
+        serverTime: 5000,
+        deltas: {
+          favorites: [],
+          continueWatching: [],
+          watchHistory: [],
+          watchProgress: [],
+          sharedSettings: { defaultServer: '9' },
+          searchHistory: [],
+        },
+        tombstones: [],
+      }
+    );
+
+    expect('themeSettings' in state.sharedSettings).toBe(false);
+    expect('notificationSettings' in state.sharedSettings).toBe(false);
+    expect('confirmSingleEpisodeDownload' in state.sharedSettings).toBe(false);
+  });
+
+  it('merges themeSettings (customPalettes partial + reset, modes, customThemes deletion) and preserves false booleans', () => {
+    const customA = createCustomThemeEntry({
+      id: 'user-alpha',
+      name: 'ALPHA',
+      mode: 'dark',
+      colors: { primary: '#10B981' },
+      createdAt: 100,
+      updatedAt: 200,
+    });
+
+    // Partial customPalettes keeps untouched dark when only light arrives; omitted customThemes preserves local list
+    const partialMerged = mergeThemeSettings(
+      {
+        family: 'custom',
+        mode: 'dark',
+        presetId: null,
+        modes: { oled: 'dark', pikachu: 'light', orchid: 'dark', rainbow: 'dark', custom: 'dark' },
+        customPalettes: {
+          dark: { primary: '#00F5D4' },
+          light: { primary: '#C2185B' },
+        },
+        customThemes: [customA],
+      },
+      {
+        modes: { orchid: 'light' },
+        customPalettes: { light: { background: '#FFF7FA', primary: '#BE123C' } },
+      }
+    );
+    expect(partialMerged.modes.pikachu).toBe('light');
+    expect(partialMerged.modes.orchid).toBe('light');
+    expect(partialMerged.customPalettes.dark).toEqual({ primary: '#00F5D4' });
+    expect(partialMerged.customPalettes.light).toEqual({
+      background: '#FFF7FA',
+      primary: '#BE123C',
+    });
+    expect(partialMerged.customThemes).toHaveLength(1);
+
+    // Explicit empty customPalettes.dark resets dark; customThemes: [] deletes active custom theme and resets presetId
+    const resetMerged = mergeThemeSettings(
+      {
+        family: 'oled',
+        mode: 'dark',
+        presetId: 'user-alpha',
+        modes: { oled: 'dark', pikachu: 'dark', orchid: 'dark', rainbow: 'dark', custom: 'dark' },
+        customPalettes: { dark: { primary: '#00F5D4' }, light: {} },
+        customThemes: [customA],
+      },
+      {
+        customPalettes: { dark: {} },
+        customThemes: [],
+      }
+    );
+    expect(resetMerged.customPalettes.dark).toEqual({});
+    expect(resetMerged.customThemes).toEqual([]);
+    expect(resetMerged.presetId).toBeNull();
+    expect(resetMerged.family).toBe('oled');
+
+    // notificationSettings preserves false and normalizes invalid intervals
+    const mergedNotif = mergeNotificationSettings(
+      {
+        enabled: true,
+        episodesEnabled: true,
+        includeFavorites: true,
+        episodeCheckIntervalMinutes: 30,
+        updatesEnabled: true,
+        updateCheckIntervalMinutes: 1440,
+      },
+      {
+        enabled: false,
+        episodesEnabled: false,
+        includeFavorites: false,
+        episodeCheckIntervalMinutes: 999,
+        updatesEnabled: false,
+      }
+    );
+    expect(mergedNotif).toEqual({
+      enabled: false,
+      episodesEnabled: false,
+      includeFavorites: false,
+      episodeCheckIntervalMinutes: DEFAULT_NOTIFICATION_SETTINGS.episodeCheckIntervalMinutes,
+      updatesEnabled: false,
+      updateCheckIntervalMinutes: 1440,
+    });
+    expect(normalizeNotificationSettings({ includeFavorites: false }).includeFavorites).toBe(false);
+    expect(normalizeConfirmSingleEpisodeDownload(false)).toBe(false);
+    expect(normalizeConfirmSingleEpisodeDownload(true)).toBe(true);
+    expect(normalizeConfirmSingleEpisodeDownload('true')).toBe(false);
+  });
+
+  it('gives priority to localPendingMutations over stale remote themeSettings/notificationSettings/confirmSingleEpisodeDownload', () => {
+    const localTheme = createCustomThemeEntry({
+      id: 'user-local-new',
+      name: 'LOCAL NEW',
+      mode: 'dark',
+      colors: { primary: '#F59E0B' },
+      createdAt: 500,
+      updatedAt: 500,
+    });
+
+    const { state } = mergeLocalAndRemote(
+      {
+        favorites: [],
+        continueWatching: [],
+        watchHistory: [],
+        watchProgress: [],
+        sharedSettings: {
+          themeSettings: {
+            family: 'oled',
+            mode: 'dark',
+            presetId: localTheme.id,
+            modes: { oled: 'dark', pikachu: 'dark', orchid: 'dark', rainbow: 'dark', custom: 'dark' },
+            customPalettes: { dark: {}, light: {} },
+            customThemes: [localTheme],
+          },
+          notificationSettings: { ...DEFAULT_NOTIFICATION_SETTINGS, enabled: false },
+          confirmSingleEpisodeDownload: true,
+        },
+        searchHistory: [],
+      },
+      {
+        serverTime: 9000,
+        deltas: {
+          favorites: [],
+          continueWatching: [],
+          watchHistory: [],
+          watchProgress: [],
+          sharedSettings: {
+            themeSettings: {
+              family: 'oled',
+              mode: 'light',
+              presetId: null,
+              modes: { oled: 'light', pikachu: 'dark', orchid: 'dark', rainbow: 'dark', custom: 'dark' },
+              customPalettes: { dark: {}, light: {} },
+              customThemes: [],
+            },
+            notificationSettings: { ...DEFAULT_NOTIFICATION_SETTINGS, enabled: true },
+            confirmSingleEpisodeDownload: false,
+          },
+          searchHistory: [],
+        },
+        tombstones: [],
+      },
+      [],
+      {
+        sharedSettings: {
+          themeSettings: {
+            family: 'oled',
+            mode: 'dark',
+            presetId: localTheme.id,
+            modes: { oled: 'dark', pikachu: 'dark', orchid: 'dark', rainbow: 'dark', custom: 'dark' },
+            customPalettes: { dark: {}, light: {} },
+            customThemes: [localTheme],
+          },
+          notificationSettings: { ...DEFAULT_NOTIFICATION_SETTINGS, enabled: false },
+          confirmSingleEpisodeDownload: true,
+        },
+      }
+    );
+
+    expect(state.sharedSettings.themeSettings).toMatchObject({
+      family: 'oled',
+      mode: 'dark',
+      presetId: 'user-local-new',
+      customThemes: [expect.objectContaining({ id: 'user-local-new' })],
+    });
+    expect(state.sharedSettings.notificationSettings).toMatchObject({ enabled: false });
+    expect(state.sharedSettings.confirmSingleEpisodeDownload).toBe(true);
+  });
+
+  it('round-trips remote themeSettings/customThemes, notificationSettings, confirmSingleEpisodeDownload with zero push loop and excludes local-only keys', async () => {
+    AppStorage.setString(StorageKeys.SYNC_SERVER_URL, 'https://sync.kuro.example');
+    AppStorage.setString(StorageKeys.SYNC_DEVICE_TOKEN, 'dev_tok_sync');
+    AppStorage.setString(StorageKeys.SYNC_PROFILE_ID, 'p1');
+    AppStorage.setString(StorageKeys.SYNC_PROFILE_NAME, 'Principale');
+    AppStorage.setProfileLastSyncTimestamp('p1', 1000);
+    SyncManager.reloadFromStorage();
+
+    DownloadService.reloadFromStorage();
+    await DownloadService.setCustomDirectoryPath('/mnt/local-only');
+    DownloadService.setWifiOnly(true);
+    AppStorage.clearPendingSyncMutations();
+
+    const remoteTheme = createCustomThemeEntry({
+      id: 'user-remote-ocean',
+      name: 'OCEAN',
+      mode: 'dark',
+      colors: { background: '#07111A', primary: '#38BDF8' },
+      createdAt: 1100,
+      updatedAt: 1200,
+    });
+
+    const pullSpy = vi
+      .spyOn(KuroSyncClient.prototype, 'pullDelta')
+      .mockResolvedValueOnce({
+        serverTime: 2000,
+        deltas: {
+          favorites: [],
+          continueWatching: [],
+          watchHistory: [],
+          watchProgress: [],
+          sharedSettings: {
+            themeSettings: {
+              family: 'oled',
+              mode: 'dark',
+              presetId: remoteTheme.id,
+              modes: { oled: 'dark', pikachu: 'dark', orchid: 'dark', rainbow: 'dark', custom: 'dark' },
+              customPalettes: { dark: {}, light: {} },
+              customThemes: [remoteTheme],
+            },
+            notificationSettings: {
+              enabled: false,
+              episodesEnabled: true,
+              includeFavorites: false,
+              episodeCheckIntervalMinutes: 30,
+              updatesEnabled: false,
+              updateCheckIntervalMinutes: 1440,
+            },
+            confirmSingleEpisodeDownload: true,
+            // Forbidden device-local keys injected by rogue/legacy payload must be ignored
+            customDirectoryUri: '/evil/remote',
+            wifiOnly: false,
+            NOTIFICATION_STATE: { lastEpisodeCheckAt: 123 },
+            'player.brightness': 0.2,
+            navBarMode: 'hidden',
+          },
+          searchHistory: [],
+        },
+        tombstones: [],
+      })
+      .mockResolvedValueOnce({
+        serverTime: 3000,
+        deltas: {
+          favorites: [],
+          continueWatching: [],
+          watchHistory: [],
+          watchProgress: [],
+          sharedSettings: {
+            themeSettings: { customThemes: [] },
+          },
+          searchHistory: [],
+        },
+        tombstones: [],
+      });
+    const pushSpy = vi
+      .spyOn(KuroSyncClient.prototype, 'pushDelta')
+      .mockResolvedValue({ ok: true, serverTime: 2500, appliedCount: 1 });
+
+    // First pull applies all 3 synced settings + anti-FOUC keys without creating pending mutations
+    const res1 = await SyncManager.performFullSync();
+    expect(res1.ok).toBe(true);
+    expect(pushSpy).not.toHaveBeenCalled();
+    expect(AppStorage.getPendingSyncMutations()).toEqual({});
+
+    expect(AppStorage.getCustomThemes()).toHaveLength(1);
+    expect(AppStorage.getCustomThemes()[0].id).toBe('user-remote-ocean');
+    expect(localStorage.getItem('kuro.theme.presetId')).toBe('user-remote-ocean');
+    expect(localStorage.getItem('kuro.theme.presetBg')).toBe('#07111A');
+
+    expect(AppStorage.getNotificationSettings()).toEqual({
+      enabled: false,
+      episodesEnabled: true,
+      includeFavorites: false,
+      episodeCheckIntervalMinutes: 30,
+      updatesEnabled: false,
+      updateCheckIntervalMinutes: 1440,
+    });
+
+    expect(DownloadService.getSettings()).toEqual({
+      ...DEFAULT_DOWNLOAD_SETTINGS,
+      customDirectoryUri: '/mnt/local-only',
+      wifiOnly: true,
+      confirmSingleEpisodeDownload: true,
+    });
+
+    // Second pull receives customThemes: [] -> removes theme cleanly & resets presetId, still zero push loop
+    const res2 = await SyncManager.performFullSync();
+    expect(res2.ok).toBe(true);
+    expect(pushSpy).not.toHaveBeenCalled();
+    expect(AppStorage.getCustomThemes()).toEqual([]);
+    expect(localStorage.getItem('kuro.theme.presetId')).toBeNull();
+    expect(AppStorage.getThemeSettingsSnapshot().presetId).toBeNull();
+
+    // Switch profile to p2 with empty settings -> clears p1 customThemes & notificationSettings & confirmSingleEpisodeDownload
+    // while keeping device-local customDirectoryUri & wifiOnly intact!
+    vi.spyOn(KuroSyncClient.prototype, 'switchProfile').mockResolvedValue({
+      ok: true,
+      profileId: 'p2',
+      profile: { id: 'p2', name: 'Secondario', avatarColor: '#10B981' },
+    });
+    pullSpy.mockResolvedValueOnce({
+      serverTime: 4000,
+      deltas: {
+        favorites: [],
+        continueWatching: [],
+        watchHistory: [],
+        watchProgress: [],
+        sharedSettings: {},
+        searchHistory: [],
+      },
+      tombstones: [],
+    });
+
+    const switched = await SyncManager.switchProfile('p2', 'Secondario');
+    expect(switched).toBe(true);
+    expect(AppStorage.getCustomThemes()).toEqual([]);
+    expect(AppStorage.hasNotificationSettings()).toBe(false);
+    expect(DownloadService.getSettings()).toEqual({
+      ...DEFAULT_DOWNLOAD_SETTINGS,
+      customDirectoryUri: '/mnt/local-only',
+      wifiOnly: true,
+      confirmSingleEpisodeDownload: false,
+    });
+
+    // Verify sanitizePushPayload strips forbidden device-local keys even during initial since=0 push
+    AppStorage.clearProfileLastSyncTimestamp('p2');
+    AppStorage.recordSyncMutation('sharedSettings', {
+      customDirectoryUri: '/leak',
+      wifiOnly: false,
+      NOTIFICATION_STATE: { bad: true },
+      'player.brightness': 0.1,
+      navBarMode: 'immersive',
+      confirmSingleEpisodeDownload: false,
+    });
+    pullSpy.mockResolvedValueOnce({
+      serverTime: 5000,
+      deltas: {
+        favorites: [],
+        continueWatching: [],
+        watchHistory: [],
+        watchProgress: [],
+        sharedSettings: {},
+        searchHistory: [],
+      },
+      tombstones: [],
+    });
+
+    await SyncManager.performFullSync(0);
+    expect(pushSpy).toHaveBeenCalledTimes(1);
+    const pushedShared = pushSpy.mock.calls[0][0].sharedSettings as Record<string, unknown>;
+    expect(pushedShared.confirmSingleEpisodeDownload).toBe(false);
+    expect('customDirectoryUri' in pushedShared).toBe(false);
+    expect('wifiOnly' in pushedShared).toBe(false);
+    expect('NOTIFICATION_STATE' in pushedShared).toBe(false);
+    expect('player.brightness' in pushedShared).toBe(false);
+    expect('navBarMode' in pushedShared).toBe(false);
   });
 });

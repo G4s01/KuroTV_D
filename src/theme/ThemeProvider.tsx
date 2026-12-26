@@ -8,36 +8,38 @@ import {
 import { storage } from '@/services/storage/storage-adapter';
 import { normalizeColorInput } from './colorUtils';
 import {
+  MAX_CUSTOM_THEMES,
   THEME_TOKEN_META,
+  createCustomThemeEntry,
   getCustomThemePresetById,
+  getUserCustomThemeById,
+  sanitizeCustomThemeName,
+  sanitizeCustomThemes,
+  type CustomThemeEntry,
   type CustomThemePreset,
+  type ThemeSettings,
   type ThemeTokenKey,
 } from './customPresets';
 import {
+  THEME_FOUC_KEYS,
+  persistCustomFoucKeys,
+  persistModeFoucKeys,
+  persistPresetFoucKeys,
+  persistThemeSettingsFoucKeys,
+  safeGetFoucStorage,
+  safeSetFoucStorage,
+} from './fouc';
+import {
   THEME_PALETTES,
+  normalizeHexColor,
   resolveTheme,
   sanitizeCustomThemeColors,
   syncThemeCssVariables,
-  normalizeHexColor,
   type AppTheme,
   type ThemeColors,
   type ThemeFamily,
   type ThemeMode,
 } from './themes';
-
-const STORAGE_KEYS = {
-  FAMILY: 'kuro.theme.family',
-  MODE: 'kuro.theme.mode',
-  PIKACHU_MODE: 'kuro.theme.pikachuMode',
-  ORCHID_MODE: 'kuro.theme.orchidMode',
-  RAINBOW_MODE: 'kuro.theme.rainbowMode',
-  CUSTOM_MODE: 'kuro.theme.customMode',
-  CUSTOM_COLOR: 'kuro.theme.customColor',
-  CUSTOM_BG_DARK: 'kuro.theme.customBgDark',
-  CUSTOM_BG_LIGHT: 'kuro.theme.customBgLight',
-  PRESET_ID: 'kuro.theme.presetId',
-  PRESET_BG: 'kuro.theme.presetBg',
-} as const;
 
 const TOKEN_ALPHA_MAP = new Map<ThemeTokenKey, boolean>(
   THEME_TOKEN_META.map((meta) => [meta.key, meta.allowAlpha])
@@ -46,43 +48,6 @@ const TOKEN_ALPHA_MAP = new Map<ThemeTokenKey, boolean>(
 export interface CustomThemePalettes {
   dark: Partial<ThemeColors>;
   light: Partial<ThemeColors>;
-}
-
-function safeGetStorage(key: string): string | null {
-  try {
-    if (typeof window !== 'undefined' && typeof window.localStorage?.getItem === 'function') {
-      return window.localStorage.getItem(key);
-    }
-    return typeof localStorage !== 'undefined' && typeof localStorage.getItem === 'function'
-      ? localStorage.getItem(key)
-      : null;
-  } catch {
-    return null;
-  }
-}
-
-function safeSetStorage(key: string, value: string): void {
-  try {
-    if (typeof window !== 'undefined' && typeof window.localStorage?.setItem === 'function') {
-      window.localStorage.setItem(key, value);
-    } else if (typeof localStorage !== 'undefined' && typeof localStorage.setItem === 'function') {
-      localStorage.setItem(key, value);
-    }
-  } catch {
-    // Ignore storage quota/access errors
-  }
-}
-
-function safeRemoveStorage(key: string): void {
-  try {
-    if (typeof window !== 'undefined' && typeof window.localStorage?.removeItem === 'function') {
-      window.localStorage.removeItem(key);
-    } else if (typeof localStorage !== 'undefined' && typeof localStorage.removeItem === 'function') {
-      localStorage.removeItem(key);
-    }
-  } catch {
-    // Ignore storage errors
-  }
 }
 
 function toStorageFamily(family: ThemeFamily): StorageThemeFamily {
@@ -97,59 +62,24 @@ function fromStorageFamily(family: StorageThemeFamily | undefined): ThemeFamily 
 function readModeFromSettings(settings: AppSettings, family: ThemeFamily): ThemeMode {
   if (family === 'pikachu') {
     if (settings.pikachuMode) return settings.pikachuMode === 'light' ? 'light' : 'dark';
-    return safeGetStorage(STORAGE_KEYS.PIKACHU_MODE) === 'light' ? 'light' : 'dark';
+    return safeGetFoucStorage(THEME_FOUC_KEYS.PIKACHU_MODE) === 'light' ? 'light' : 'dark';
   }
   if (family === 'orchid') {
     if (settings.orchidMode) return settings.orchidMode === 'light' ? 'light' : 'dark';
-    return safeGetStorage(STORAGE_KEYS.ORCHID_MODE) === 'light' ? 'light' : 'dark';
+    return safeGetFoucStorage(THEME_FOUC_KEYS.ORCHID_MODE) === 'light' ? 'light' : 'dark';
   }
   if (family === 'rainbow') {
     if (settings.rainbowMode) return settings.rainbowMode === 'light' ? 'light' : 'dark';
-    return safeGetStorage(STORAGE_KEYS.RAINBOW_MODE) === 'light' ? 'light' : 'dark';
+    return safeGetFoucStorage(THEME_FOUC_KEYS.RAINBOW_MODE) === 'light' ? 'light' : 'dark';
   }
   if (family === 'custom') {
     if (settings.customMode) return settings.customMode === 'light' ? 'light' : 'dark';
-    return safeGetStorage(STORAGE_KEYS.CUSTOM_MODE) === 'light' ? 'light' : 'dark';
+    return safeGetFoucStorage(THEME_FOUC_KEYS.CUSTOM_MODE) === 'light' ? 'light' : 'dark';
   }
   if (storage.contains(StorageKeys.APP_SETTINGS) || storage.contains(StorageKeys.THEME_MODE)) {
     return settings.themeMode === 'light' ? 'light' : 'dark';
   }
-  return safeGetStorage(STORAGE_KEYS.MODE) === 'light' ? 'light' : 'dark';
-}
-
-function persistModeFoucKeys(family: ThemeFamily, mode: ThemeMode): void {
-  safeSetStorage(STORAGE_KEYS.MODE, mode);
-  if (family === 'pikachu') safeSetStorage(STORAGE_KEYS.PIKACHU_MODE, mode);
-  if (family === 'orchid') safeSetStorage(STORAGE_KEYS.ORCHID_MODE, mode);
-  if (family === 'rainbow') safeSetStorage(STORAGE_KEYS.RAINBOW_MODE, mode);
-  if (family === 'custom') safeSetStorage(STORAGE_KEYS.CUSTOM_MODE, mode);
-}
-
-function persistPresetFoucKeys(preset: CustomThemePreset | null): void {
-  if (preset) {
-    safeSetStorage(STORAGE_KEYS.PRESET_ID, preset.id);
-    safeSetStorage(STORAGE_KEYS.PRESET_BG, preset.colors.background);
-  } else {
-    safeRemoveStorage(STORAGE_KEYS.PRESET_ID);
-    safeRemoveStorage(STORAGE_KEYS.PRESET_BG);
-  }
-}
-
-function persistCustomFoucKeys(palettes: CustomThemePalettes, activeMode: ThemeMode): void {
-  const activePrimary =
-    palettes[activeMode].primary ?? (activeMode === 'light' ? '#2563EB' : '#3B82F6');
-  safeSetStorage(STORAGE_KEYS.CUSTOM_COLOR, activePrimary);
-
-  if (palettes.dark.background) {
-    safeSetStorage(STORAGE_KEYS.CUSTOM_BG_DARK, palettes.dark.background);
-  } else {
-    safeRemoveStorage(STORAGE_KEYS.CUSTOM_BG_DARK);
-  }
-  if (palettes.light.background) {
-    safeSetStorage(STORAGE_KEYS.CUSTOM_BG_LIGHT, palettes.light.background);
-  } else {
-    safeRemoveStorage(STORAGE_KEYS.CUSTOM_BG_LIGHT);
-  }
+  return safeGetFoucStorage(THEME_FOUC_KEYS.MODE) === 'light' ? 'light' : 'dark';
 }
 
 function persistThemeToAppStorage(
@@ -169,21 +99,61 @@ function persistThemeToAppStorage(
   AppStorage.saveSettings(partial);
 }
 
+function areShallowObjectsEqual(
+  a: Record<string, unknown>,
+  b: Record<string, unknown>
+): boolean {
+  const keysA = Object.keys(a);
+  const keysB = Object.keys(b);
+  if (keysA.length !== keysB.length) return false;
+  for (const key of keysA) {
+    if (a[key] !== b[key]) return false;
+  }
+  return true;
+}
+
+function areCustomThemesEqual(
+  a: readonly CustomThemeEntry[],
+  b: readonly CustomThemeEntry[]
+): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const ea = a[i];
+    const eb = b[i];
+    if (
+      ea.id !== eb.id ||
+      ea.name !== eb.name ||
+      ea.mode !== eb.mode ||
+      ea.updatedAt !== eb.updatedAt ||
+      ea.createdAt !== eb.createdAt ||
+      !areShallowObjectsEqual(
+        ea.colors as unknown as Record<string, unknown>,
+        eb.colors as unknown as Record<string, unknown>
+      )
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function readInitialThemeState(): {
   family: ThemeFamily;
   mode: ThemeMode;
   presetId: string | null;
   customPalettes: CustomThemePalettes;
+  customThemes: CustomThemeEntry[];
 } {
   const hasPersistedSettings =
     storage.contains(StorageKeys.APP_SETTINGS) || storage.contains(StorageKeys.THEME_MODE);
   const settings = AppStorage.getSettings();
+  const customThemes = AppStorage.getCustomThemes();
 
   let family: ThemeFamily;
   if (hasPersistedSettings && settings.themeFamily) {
     family = fromStorageFamily(settings.themeFamily);
   } else {
-    const rawFamily = safeGetStorage(STORAGE_KEYS.FAMILY);
+    const rawFamily = safeGetFoucStorage(THEME_FOUC_KEYS.FAMILY);
     family =
       rawFamily === 'pikachu' ||
       rawFamily === 'orchid' ||
@@ -195,8 +165,12 @@ function readInitialThemeState(): {
 
   const rawPresetId =
     (hasPersistedSettings ? settings.themePresetId : undefined) ||
-    safeGetStorage(STORAGE_KEYS.PRESET_ID);
-  const validPreset = family === 'custom' ? undefined : getCustomThemePresetById(rawPresetId);
+    safeGetFoucStorage(THEME_FOUC_KEYS.PRESET_ID);
+  const validPreset =
+    family === 'custom'
+      ? undefined
+      : getCustomThemePresetById(rawPresetId) ??
+        getUserCustomThemeById(customThemes, rawPresetId);
   const presetId = validPreset ? validPreset.id : null;
   const mode = validPreset ? validPreset.mode : readModeFromSettings(settings, family);
 
@@ -210,7 +184,8 @@ function readInitialThemeState(): {
     !storage.contains(StorageKeys.CUSTOM_COLORS_CUSTOM_DARK) &&
     !storage.contains(StorageKeys.CUSTOM_COLORS_CUSTOM)
   ) {
-    const legacyBrowser = settings.customColors?.primary || safeGetStorage(STORAGE_KEYS.CUSTOM_COLOR);
+    const legacyBrowser =
+      settings.customColors?.primary || safeGetFoucStorage(THEME_FOUC_KEYS.CUSTOM_COLOR);
     if (legacyBrowser) {
       darkSanitized.primary = normalizeHexColor(legacyBrowser, '#3B82F6');
     }
@@ -224,12 +199,26 @@ function readInitialThemeState(): {
       dark: darkSanitized,
       light: lightSanitized,
     },
+    customThemes,
   };
 }
 
 export interface SetCustomTokenOptions {
   /** When false, updates live UI state & CSS variables without persisting to AppStorage yet (for 60 FPS dragging). */
   commit?: boolean;
+}
+
+export interface CreateCustomThemeInput {
+  name: string;
+  mode: ThemeMode;
+  colors?: Partial<ThemeColors>;
+  activate?: boolean;
+}
+
+export interface UpdateCustomThemePatch {
+  name?: string;
+  mode?: ThemeMode;
+  colors?: Partial<ThemeColors>;
 }
 
 export interface ThemeContextValue {
@@ -241,8 +230,14 @@ export interface ThemeContextValue {
   customColor: string;
   customColors: Partial<ThemeColors>;
   customPalettes: CustomThemePalettes;
+  customThemes: CustomThemeEntry[];
   selectThemeFamily: (nextFamily: ThemeFamily) => void;
   selectPresetTheme: (presetId: string) => void;
+  selectCustomTheme: (themeId: string) => void;
+  createCustomTheme: (input: CreateCustomThemeInput) => CustomThemeEntry | null;
+  updateCustomTheme: (id: string, patch: UpdateCustomThemePatch) => void;
+  renameCustomTheme: (id: string, nextName: string) => void;
+  deleteCustomTheme: (id: string) => void;
   setThemeMode: (nextMode: ThemeMode) => void;
   toggleThemeMode: () => void;
   setCustomColor: (hexColor: string) => void;
@@ -253,16 +248,19 @@ export interface ThemeContextValue {
   resetCustomToken: (key: ThemeTokenKey) => void;
   resetCustomPalette: (targetMode?: ThemeMode) => void;
   cloneCurrentThemeToCustom: () => void;
+  applyThemeSettingsSnapshot: (settings: ThemeSettings) => void;
 }
 
 function buildResolvedTheme(
   family: ThemeFamily,
   mode: ThemeMode,
   presetId: string | null,
-  customPalettes: CustomThemePalettes
+  customPalettes: CustomThemePalettes,
+  customThemes: readonly CustomThemeEntry[]
 ): AppTheme {
   if (family !== 'custom' && presetId) {
-    const preset = getCustomThemePresetById(presetId);
+    const preset =
+      getCustomThemePresetById(presetId) ?? getUserCustomThemeById(customThemes, presetId);
     if (preset) {
       return {
         family,
@@ -279,9 +277,14 @@ function buildResolvedTheme(
   );
 }
 
-function resolveActiveThemeName(family: ThemeFamily, presetId: string | null): string {
+function resolveActiveThemeName(
+  family: ThemeFamily,
+  presetId: string | null,
+  customThemes: readonly CustomThemeEntry[]
+): string {
   if (family !== 'custom' && presetId) {
-    const preset = getCustomThemePresetById(presetId);
+    const preset =
+      getCustomThemePresetById(presetId) ?? getUserCustomThemeById(customThemes, presetId);
     if (preset) return preset.name;
   }
   return THEME_PALETTES.find((item) => item.id === family)?.name || 'OLED PURO';
@@ -292,7 +295,8 @@ const defaultTheme = buildResolvedTheme(
   initial.family,
   initial.mode,
   initial.presetId,
-  initial.customPalettes
+  initial.customPalettes,
+  initial.customThemes
 );
 
 export const ThemeContext = React.createContext<ThemeContextValue>({
@@ -300,12 +304,22 @@ export const ThemeContext = React.createContext<ThemeContextValue>({
   family: initial.family,
   mode: initial.mode,
   activePresetId: initial.presetId,
-  activeThemeName: resolveActiveThemeName(initial.family, initial.presetId),
+  activeThemeName: resolveActiveThemeName(
+    initial.family,
+    initial.presetId,
+    initial.customThemes
+  ),
   customColor: defaultTheme.colors.primary,
   customColors: initial.customPalettes[initial.mode],
   customPalettes: initial.customPalettes,
+  customThemes: initial.customThemes,
   selectThemeFamily: () => {},
   selectPresetTheme: () => {},
+  selectCustomTheme: () => {},
+  createCustomTheme: () => null,
+  updateCustomTheme: () => {},
+  renameCustomTheme: () => {},
+  deleteCustomTheme: () => {},
   setThemeMode: () => {},
   toggleThemeMode: () => {},
   setCustomColor: () => {},
@@ -316,6 +330,7 @@ export const ThemeContext = React.createContext<ThemeContextValue>({
   resetCustomToken: () => {},
   resetCustomPalette: () => {},
   cloneCurrentThemeToCustom: () => {},
+  applyThemeSettingsSnapshot: () => {},
 });
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
@@ -326,49 +341,86 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [customPalettes, setCustomPalettes] = React.useState<CustomThemePalettes>(
     initialState.customPalettes
   );
+  const [customThemes, setCustomThemes] = React.useState<CustomThemeEntry[]>(
+    initialState.customThemes
+  );
 
   const familyRef = React.useRef(family);
   const modeRef = React.useRef(mode);
   const presetIdRef = React.useRef(presetId);
   const palettesRef = React.useRef(customPalettes);
+  const customThemesRef = React.useRef(customThemes);
   familyRef.current = family;
   modeRef.current = mode;
   presetIdRef.current = presetId;
   palettesRef.current = customPalettes;
+  customThemesRef.current = customThemes;
 
   const activeCustomColors = customPalettes[mode];
   const customColor =
     activeCustomColors.primary ?? (mode === 'light' ? '#2563EB' : '#3B82F6');
 
   const theme = React.useMemo(
-    () => buildResolvedTheme(family, mode, presetId, customPalettes),
-    [family, mode, presetId, customPalettes]
+    () => buildResolvedTheme(family, mode, presetId, customPalettes, customThemes),
+    [family, mode, presetId, customPalettes, customThemes]
   );
 
   const activeThemeName = React.useMemo(
-    () => resolveActiveThemeName(family, presetId),
-    [family, presetId]
+    () => resolveActiveThemeName(family, presetId, customThemes),
+    [family, presetId, customThemes]
   );
 
   React.useLayoutEffect(() => {
     syncThemeCssVariables(theme);
   }, [theme]);
 
+  // Synchronize live from AppStorage (covers remote sync pulls & profile switches)
   React.useEffect(() => {
     return AppStorage.addSettingsListener((settings) => {
+      const nextThemes = AppStorage.getCustomThemes();
+      const nextDark = sanitizeCustomThemeColors(AppStorage.getCustomThemePalette('dark'));
+      const nextLight = sanitizeCustomThemeColors(AppStorage.getCustomThemePalette('light'));
+
       const nextFamily = fromStorageFamily(settings.themeFamily);
       const validPreset =
-        nextFamily === 'custom' ? undefined : getCustomThemePresetById(settings.themePresetId);
+        nextFamily === 'custom'
+          ? undefined
+          : getCustomThemePresetById(settings.themePresetId) ??
+            getUserCustomThemeById(nextThemes, settings.themePresetId);
       const nextPresetId = validPreset ? validPreset.id : null;
       const nextMode = validPreset ? validPreset.mode : readModeFromSettings(settings, nextFamily);
 
+      if (!areCustomThemesEqual(customThemesRef.current, nextThemes)) {
+        customThemesRef.current = nextThemes;
+        setCustomThemes(nextThemes);
+      }
+
+      if (
+        !areShallowObjectsEqual(
+          palettesRef.current.dark as Record<string, unknown>,
+          nextDark as Record<string, unknown>
+        ) ||
+        !areShallowObjectsEqual(
+          palettesRef.current.light as Record<string, unknown>,
+          nextLight as Record<string, unknown>
+        )
+      ) {
+        const nextPalettes = { dark: nextDark, light: nextLight };
+        palettesRef.current = nextPalettes;
+        setCustomPalettes(nextPalettes);
+      }
+
+      familyRef.current = nextFamily;
+      presetIdRef.current = nextPresetId;
+      modeRef.current = nextMode;
       setFamily((prev) => (prev === nextFamily ? prev : nextFamily));
       setPresetId((prev) => (prev === nextPresetId ? prev : nextPresetId));
       setMode((prev) => (prev === nextMode ? prev : nextMode));
 
-      safeSetStorage(STORAGE_KEYS.FAMILY, nextFamily);
+      safeSetFoucStorage(THEME_FOUC_KEYS.FAMILY, nextFamily);
       persistModeFoucKeys(nextFamily, nextMode);
       persistPresetFoucKeys(validPreset ?? null);
+      persistCustomFoucKeys({ dark: nextDark, light: nextLight }, nextMode);
     });
   }, []);
 
@@ -387,7 +439,6 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     const currentMode = modeRef.current;
     const currentPresetId = presetIdRef.current;
 
-    // If clicking the currently active core theme (and no preset is active), toggle Dark <-> Light
     if (nextFamily === currentFamily && !currentPresetId) {
       const toggled: ThemeMode = currentMode === 'dark' ? 'light' : 'dark';
       modeRef.current = toggled;
@@ -406,7 +457,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     setFamily(nextFamily);
     setPresetId(null);
     setMode(storedMode);
-    safeSetStorage(STORAGE_KEYS.FAMILY, nextFamily);
+    safeSetFoucStorage(THEME_FOUC_KEYS.FAMILY, nextFamily);
     persistModeFoucKeys(nextFamily, storedMode);
     persistPresetFoucKeys(null);
     persistCustomFoucKeys(palettesRef.current, storedMode);
@@ -426,21 +477,38 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         setFamily('oled');
         setPresetId(paired.id);
         setMode(nextMode);
-        safeSetStorage(STORAGE_KEYS.FAMILY, 'oled');
+        safeSetFoucStorage(THEME_FOUC_KEYS.FAMILY, 'oled');
         persistModeFoucKeys('oled', nextMode);
         persistPresetFoucKeys(paired);
         persistThemeToAppStorage('oled', nextMode, paired.id);
         return;
       }
 
-      // No paired preset for target mode: switch cleanly to base theme in target mode
       familyRef.current = 'oled';
       presetIdRef.current = null;
       modeRef.current = nextMode;
       setFamily('oled');
       setPresetId(null);
       setMode(nextMode);
-      safeSetStorage(STORAGE_KEYS.FAMILY, 'oled');
+      safeSetFoucStorage(THEME_FOUC_KEYS.FAMILY, 'oled');
+      persistModeFoucKeys('oled', nextMode);
+      persistPresetFoucKeys(null);
+      persistThemeToAppStorage('oled', nextMode, null);
+      return;
+    }
+
+    const activeUserTheme = getUserCustomThemeById(
+      customThemesRef.current,
+      presetIdRef.current
+    );
+    if (activeUserTheme && activeUserTheme.mode !== nextMode) {
+      familyRef.current = 'oled';
+      presetIdRef.current = null;
+      modeRef.current = nextMode;
+      setFamily('oled');
+      setPresetId(null);
+      setMode(nextMode);
+      safeSetFoucStorage(THEME_FOUC_KEYS.FAMILY, 'oled');
       persistModeFoucKeys('oled', nextMode);
       persistPresetFoucKeys(null);
       persistThemeToAppStorage('oled', nextMode, null);
@@ -457,28 +525,185 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const selectPresetTheme = React.useCallback(
     (nextPresetId: string) => {
       const preset = getCustomThemePresetById(nextPresetId);
-      if (!preset) return;
+      if (preset) {
+        if (presetIdRef.current === preset.id && familyRef.current !== 'custom') {
+          const toggled: ThemeMode = preset.mode === 'dark' ? 'light' : 'dark';
+          setThemeMode(toggled);
+          return;
+        }
 
-      // Clicking the already active preset switches mode (to its pair or base opposite mode)
-      if (presetIdRef.current === preset.id && familyRef.current !== 'custom') {
-        const toggled: ThemeMode = preset.mode === 'dark' ? 'light' : 'dark';
-        setThemeMode(toggled);
+        familyRef.current = 'oled';
+        presetIdRef.current = preset.id;
+        modeRef.current = preset.mode;
+        setFamily('oled');
+        setPresetId(preset.id);
+        setMode(preset.mode);
+        safeSetFoucStorage(THEME_FOUC_KEYS.FAMILY, 'oled');
+        persistModeFoucKeys('oled', preset.mode);
+        persistPresetFoucKeys(preset);
+        persistThemeToAppStorage('oled', preset.mode, preset.id);
         return;
       }
 
+      const userTheme = getUserCustomThemeById(customThemesRef.current, nextPresetId);
+      if (!userTheme) return;
+
       familyRef.current = 'oled';
-      presetIdRef.current = preset.id;
-      modeRef.current = preset.mode;
+      presetIdRef.current = userTheme.id;
+      modeRef.current = userTheme.mode;
       setFamily('oled');
-      setPresetId(preset.id);
-      setMode(preset.mode);
-      safeSetStorage(STORAGE_KEYS.FAMILY, 'oled');
-      persistModeFoucKeys('oled', preset.mode);
-      persistPresetFoucKeys(preset);
-      persistThemeToAppStorage('oled', preset.mode, preset.id);
+      setPresetId(userTheme.id);
+      setMode(userTheme.mode);
+      safeSetFoucStorage(THEME_FOUC_KEYS.FAMILY, 'oled');
+      persistModeFoucKeys('oled', userTheme.mode);
+      persistPresetFoucKeys(userTheme);
+      persistThemeToAppStorage('oled', userTheme.mode, userTheme.id);
     },
     [setThemeMode]
   );
+
+  const selectCustomTheme = React.useCallback(
+    (themeId: string) => {
+      const userTheme = getUserCustomThemeById(customThemesRef.current, themeId);
+      if (!userTheme) return;
+
+      familyRef.current = 'oled';
+      presetIdRef.current = userTheme.id;
+      modeRef.current = userTheme.mode;
+      setFamily('oled');
+      setPresetId(userTheme.id);
+      setMode(userTheme.mode);
+      safeSetFoucStorage(THEME_FOUC_KEYS.FAMILY, 'oled');
+      persistModeFoucKeys('oled', userTheme.mode);
+      persistPresetFoucKeys(userTheme);
+      persistThemeToAppStorage('oled', userTheme.mode, userTheme.id);
+    },
+    []
+  );
+
+  const createCustomTheme = React.useCallback(
+    (input: CreateCustomThemeInput): CustomThemeEntry | null => {
+      if (customThemesRef.current.length >= MAX_CUSTOM_THEMES) {
+        return null;
+      }
+      const cleanName = sanitizeCustomThemeName(input.name);
+      if (!cleanName) {
+        return null;
+      }
+      const entry = createCustomThemeEntry({
+        name: cleanName,
+        mode: input.mode,
+        colors: input.colors,
+      });
+      const nextThemes = sanitizeCustomThemes([...customThemesRef.current, entry]);
+      customThemesRef.current = nextThemes;
+      setCustomThemes(nextThemes);
+
+      const shouldActivate = input.activate !== false;
+      if (shouldActivate) {
+        const snapshot: ThemeSettings = {
+          ...AppStorage.getThemeSettingsSnapshot(),
+          family: 'oled',
+          mode: entry.mode,
+          presetId: entry.id,
+          customThemes: nextThemes,
+        };
+        familyRef.current = 'oled';
+        presetIdRef.current = entry.id;
+        modeRef.current = entry.mode;
+        setFamily('oled');
+        setPresetId(entry.id);
+        setMode(entry.mode);
+        AppStorage.applyThemeSettings(snapshot, false);
+      } else {
+        AppStorage.saveCustomThemes(nextThemes, false);
+      }
+      return entry;
+    },
+    []
+  );
+
+  const updateCustomTheme = React.useCallback(
+    (id: string, patch: UpdateCustomThemePatch) => {
+      const idx = customThemesRef.current.findIndex((t) => t.id === id);
+      if (idx === -1) return;
+
+      const current = customThemesRef.current[idx];
+      const nextMode = patch.mode ?? current.mode;
+      const nextName =
+        patch.name !== undefined
+          ? sanitizeCustomThemeName(patch.name) || current.name
+          : current.name;
+      const sanitizedColors = patch.colors
+        ? sanitizeCustomThemeColors(patch.colors)
+        : undefined;
+      const nextEntry: CustomThemeEntry = {
+        ...current,
+        name: nextName,
+        mode: nextMode,
+        colors: sanitizedColors
+          ? { ...current.colors, ...sanitizedColors }
+          : current.colors,
+        updatedAt: Date.now(),
+      };
+      const nextThemes = [...customThemesRef.current];
+      nextThemes[idx] = nextEntry;
+      customThemesRef.current = nextThemes;
+      setCustomThemes(nextThemes);
+
+      const isActive = presetIdRef.current === id && familyRef.current !== 'custom';
+      if (isActive && nextEntry.mode !== modeRef.current) {
+        modeRef.current = nextEntry.mode;
+        setMode(nextEntry.mode);
+      }
+      if (isActive) {
+        persistPresetFoucKeys(nextEntry);
+      }
+      AppStorage.saveCustomThemes(nextThemes, false);
+    },
+    []
+  );
+
+  const renameCustomTheme = React.useCallback(
+    (id: string, nextName: string) => {
+      const idx = customThemesRef.current.findIndex((t) => t.id === id);
+      if (idx === -1) return;
+      const sanitized = sanitizeCustomThemeName(nextName);
+      if (!sanitized) return;
+      updateCustomTheme(id, { name: sanitized });
+    },
+    [updateCustomTheme]
+  );
+
+  const deleteCustomTheme = React.useCallback((id: string) => {
+    const existing = getUserCustomThemeById(customThemesRef.current, id);
+    if (!existing) return;
+
+    const nextThemes = customThemesRef.current.filter((t) => t.id !== id);
+    customThemesRef.current = nextThemes;
+    setCustomThemes(nextThemes);
+
+    const wasActive = familyRef.current !== 'custom' && presetIdRef.current === id;
+    if (wasActive) {
+      const snapshot: ThemeSettings = {
+        ...AppStorage.getThemeSettingsSnapshot(),
+        family: 'oled',
+        mode: existing.mode,
+        presetId: null,
+        customThemes: nextThemes,
+      };
+      familyRef.current = 'oled';
+      presetIdRef.current = null;
+      modeRef.current = existing.mode;
+      setFamily('oled');
+      setPresetId(null);
+      setMode(existing.mode);
+      AppStorage.applyThemeSettings(snapshot, false);
+      return;
+    }
+
+    AppStorage.saveCustomThemes(nextThemes, false);
+  }, []);
 
   const toggleThemeMode = React.useCallback(() => {
     const toggled: ThemeMode = modeRef.current === 'dark' ? 'light' : 'dark';
@@ -489,7 +714,9 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     (key: ThemeTokenKey, value: string, options?: SetCustomTokenOptions) => {
       const allowAlpha = Boolean(TOKEN_ALPHA_MAP.get(key));
       const currentMode = modeRef.current;
-      const fallback = resolveTheme('custom', currentMode, palettesRef.current[currentMode]).colors[key];
+      const fallback = resolveTheme('custom', currentMode, palettesRef.current[currentMode]).colors[
+        key
+      ];
       const normalized = normalizeColorInput(value, { allowAlpha, fallback });
 
       const nextMap: Partial<ThemeColors> = {
@@ -509,7 +736,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         presetIdRef.current = null;
         setFamily('custom');
         setPresetId(null);
-        safeSetStorage(STORAGE_KEYS.FAMILY, 'custom');
+        safeSetFoucStorage(THEME_FOUC_KEYS.FAMILY, 'custom');
         persistModeFoucKeys('custom', currentMode);
         persistPresetFoucKeys(null);
         if (shouldCommit) {
@@ -554,7 +781,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         setFamily('custom');
       }
 
-      safeSetStorage(STORAGE_KEYS.FAMILY, 'custom');
+      safeSetFoucStorage(THEME_FOUC_KEYS.FAMILY, 'custom');
       persistModeFoucKeys('custom', resolvedMode);
       persistPresetFoucKeys(null);
       persistPalette(resolvedMode, sanitized);
@@ -604,16 +831,33 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       familyRef.current,
       modeRef.current,
       presetIdRef.current,
-      palettesRef.current
+      palettesRef.current,
+      customThemesRef.current
     );
     setCustomPalette({ ...currentTheme.colors }, currentTheme.mode);
   }, [setCustomPalette]);
+
+  const applyThemeSettingsSnapshot = React.useCallback((settings: ThemeSettings) => {
+    const normalized = AppStorage.applyThemeSettings(settings, false);
+    familyRef.current = normalized.family;
+    presetIdRef.current = normalized.presetId;
+    modeRef.current = normalized.mode;
+    palettesRef.current = normalized.customPalettes;
+    customThemesRef.current = normalized.customThemes;
+    setFamily(normalized.family);
+    setPresetId(normalized.presetId);
+    setMode(normalized.mode);
+    setCustomPalettes(normalized.customPalettes);
+    setCustomThemes(normalized.customThemes);
+    persistThemeSettingsFoucKeys(normalized);
+  }, []);
 
   const setCustomColor = React.useCallback(
     (hexColor: string) => {
       const currentMode = modeRef.current;
       const fallback =
-        palettesRef.current[currentMode].primary ?? (currentMode === 'light' ? '#2563EB' : '#3B82F6');
+        palettesRef.current[currentMode].primary ??
+        (currentMode === 'light' ? '#2563EB' : '#3B82F6');
       const normalized = normalizeHexColor(hexColor, fallback);
       setCustomToken('primary', normalized, { commit: true });
     },
@@ -630,8 +874,14 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       customColor,
       customColors: activeCustomColors,
       customPalettes,
+      customThemes,
       selectThemeFamily,
       selectPresetTheme,
+      selectCustomTheme,
+      createCustomTheme,
+      updateCustomTheme,
+      renameCustomTheme,
+      deleteCustomTheme,
       setThemeMode,
       toggleThemeMode,
       setCustomColor,
@@ -642,6 +892,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       resetCustomToken,
       resetCustomPalette,
       cloneCurrentThemeToCustom,
+      applyThemeSettingsSnapshot,
     }),
     [
       theme,
@@ -652,8 +903,14 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       customColor,
       activeCustomColors,
       customPalettes,
+      customThemes,
       selectThemeFamily,
       selectPresetTheme,
+      selectCustomTheme,
+      createCustomTheme,
+      updateCustomTheme,
+      renameCustomTheme,
+      deleteCustomTheme,
       setThemeMode,
       toggleThemeMode,
       setCustomColor,
@@ -664,6 +921,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       resetCustomToken,
       resetCustomPalette,
       cloneCurrentThemeToCustom,
+      applyThemeSettingsSnapshot,
     ]
   );
 

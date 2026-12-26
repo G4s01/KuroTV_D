@@ -8,6 +8,83 @@ import type {
   WatchHistoryItem,
   WatchProgressItem,
 } from '@/services/storage/app-storage';
+import {
+  APP_THEME_FAMILIES,
+  CUSTOM_THEME_PRESETS,
+  CUSTOM_THEME_PRESET_IDS,
+  DEFAULT_LIGHT_COLORS,
+  DEFAULT_OLED_COLORS,
+  DEFAULT_THEME_SETTINGS,
+  MAX_CUSTOM_THEMES,
+  THEME_PALETTES,
+  THEME_TOKEN_GROUPS,
+  THEME_TOKEN_KEYS,
+  THEME_TOKEN_META,
+  createCustomThemeEntry,
+  createCustomThemeId,
+  createDefaultThemeModes,
+  createDefaultThemeSettings,
+  getCustomThemePresetById,
+  getUserCustomThemeById,
+  normalizeThemeSettings,
+  parseThemePaletteJson,
+  resolveThemeColors,
+  sanitizeCustomThemeColors,
+  sanitizeCustomThemeName,
+  sanitizeCustomThemes,
+  serializeThemePaletteJson,
+  type AppThemeFamily,
+  type AppThemeMode,
+  type CustomThemeEntry,
+  type CustomThemePreset,
+  type ThemeColors,
+  type ThemePaletteJsonParseResult,
+  type ThemePaletteMeta,
+  type ThemeSettings,
+  type ThemeTokenGroupId,
+  type ThemeTokenGroupMeta,
+  type ThemeTokenKey,
+  type ThemeTokenMeta,
+} from '@/theme/customPresets';
+
+export {
+  APP_THEME_FAMILIES,
+  CUSTOM_THEME_PRESETS,
+  CUSTOM_THEME_PRESET_IDS,
+  DEFAULT_LIGHT_COLORS,
+  DEFAULT_OLED_COLORS,
+  DEFAULT_THEME_SETTINGS,
+  MAX_CUSTOM_THEMES,
+  THEME_PALETTES,
+  THEME_TOKEN_GROUPS,
+  THEME_TOKEN_KEYS,
+  THEME_TOKEN_META,
+  createCustomThemeEntry,
+  createCustomThemeId,
+  createDefaultThemeModes,
+  createDefaultThemeSettings,
+  getCustomThemePresetById,
+  getUserCustomThemeById,
+  normalizeThemeSettings,
+  parseThemePaletteJson,
+  resolveThemeColors,
+  sanitizeCustomThemeColors,
+  sanitizeCustomThemeName,
+  sanitizeCustomThemes,
+  serializeThemePaletteJson,
+  type AppThemeFamily,
+  type AppThemeMode,
+  type CustomThemeEntry,
+  type CustomThemePreset,
+  type ThemeColors,
+  type ThemePaletteJsonParseResult,
+  type ThemePaletteMeta,
+  type ThemeSettings,
+  type ThemeTokenGroupId,
+  type ThemeTokenGroupMeta,
+  type ThemeTokenKey,
+  type ThemeTokenMeta,
+};
 
 export type MalAutoSyncMode = 'off' | 'episodes' | 'completed_only';
 export type MalAudioPreference = 'ask' | 'sub' | 'ita';
@@ -84,6 +161,124 @@ export function normalizeMalSettings(value: unknown): MalSettings {
   };
 }
 
+// ============================================================================
+// Notification Settings (matching KuroTV_S / KuroTV_M contract)
+// ============================================================================
+
+export type EpisodeCheckIntervalMinutes = 15 | 30 | 60 | 180 | 360 | 720 | 1440;
+export type UpdateCheckIntervalMinutes = 60 | 360 | 720 | 1440 | 4320 | 10080;
+
+export const EPISODE_CHECK_INTERVAL_VALUES: readonly EpisodeCheckIntervalMinutes[] = [
+  15, 30, 60, 180, 360, 720, 1440,
+];
+
+export const UPDATE_CHECK_INTERVAL_VALUES: readonly UpdateCheckIntervalMinutes[] = [
+  60, 360, 720, 1440, 4320, 10080,
+];
+
+export interface NotificationSettings {
+  enabled: boolean;
+  episodesEnabled: boolean;
+  includeFavorites: boolean;
+  episodeCheckIntervalMinutes: EpisodeCheckIntervalMinutes;
+  updatesEnabled: boolean;
+  updateCheckIntervalMinutes: UpdateCheckIntervalMinutes;
+}
+
+export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
+  enabled: true,
+  episodesEnabled: true,
+  includeFavorites: false,
+  episodeCheckIntervalMinutes: 60,
+  updatesEnabled: true,
+  updateCheckIntervalMinutes: 720,
+};
+
+export function normalizeEpisodeCheckInterval(value: unknown): EpisodeCheckIntervalMinutes {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    for (const candidate of EPISODE_CHECK_INTERVAL_VALUES) {
+      if (candidate === value) return candidate;
+    }
+  }
+  return DEFAULT_NOTIFICATION_SETTINGS.episodeCheckIntervalMinutes;
+}
+
+export function normalizeUpdateCheckInterval(value: unknown): UpdateCheckIntervalMinutes {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    for (const candidate of UPDATE_CHECK_INTERVAL_VALUES) {
+      if (candidate === value) return candidate;
+    }
+  }
+  return DEFAULT_NOTIFICATION_SETTINGS.updateCheckIntervalMinutes;
+}
+
+/**
+ * Normalizes untrusted notification settings while strictly preserving `false` booleans.
+ * Excludes OS permissions, battery prompt flags, and runtime `NOTIFICATION_STATE`.
+ */
+export function normalizeNotificationSettings(value: unknown): NotificationSettings {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return { ...DEFAULT_NOTIFICATION_SETTINGS };
+  }
+  const raw = value as Record<string, unknown>;
+  return {
+    enabled:
+      typeof raw.enabled === 'boolean'
+        ? raw.enabled
+        : DEFAULT_NOTIFICATION_SETTINGS.enabled,
+    episodesEnabled:
+      typeof raw.episodesEnabled === 'boolean'
+        ? raw.episodesEnabled
+        : DEFAULT_NOTIFICATION_SETTINGS.episodesEnabled,
+    includeFavorites:
+      typeof raw.includeFavorites === 'boolean'
+        ? raw.includeFavorites
+        : DEFAULT_NOTIFICATION_SETTINGS.includeFavorites,
+    episodeCheckIntervalMinutes: normalizeEpisodeCheckInterval(
+      raw.episodeCheckIntervalMinutes
+    ),
+    updatesEnabled:
+      typeof raw.updatesEnabled === 'boolean'
+        ? raw.updatesEnabled
+        : DEFAULT_NOTIFICATION_SETTINGS.updatesEnabled,
+    updateCheckIntervalMinutes: normalizeUpdateCheckInterval(
+      raw.updateCheckIntervalMinutes
+    ),
+  };
+}
+
+export function formatIntervalShort(minutes: number): string {
+  if (minutes < 60) return `${minutes}M`;
+  if (minutes < 1440) {
+    const hours = Math.round(minutes / 60);
+    return `${hours}H`;
+  }
+  const days = Math.round(minutes / 1440);
+  return `${days}GG`;
+}
+
+export function formatIntervalLabel(minutes: number): string {
+  if (minutes < 60) return `${minutes} MINUTI`;
+  if (minutes === 60) return '1 ORA';
+  if (minutes < 1440) return `${Math.round(minutes / 60)} ORE`;
+  if (minutes === 1440) return '24 ORE';
+  return `${Math.round(minutes / 1440)} GIORNI`;
+}
+
+// ============================================================================
+// Download Confirmation Preference (matching KuroTV_S / KuroTV_M contract)
+// ============================================================================
+
+export const DEFAULT_CONFIRM_SINGLE_EPISODE_DOWNLOAD = false;
+
+/**
+ * Normalizes `confirmSingleEpisodeDownload`: preserves `false` explicitly and
+ * returns `false` for any non-boolean input.
+ */
+export function normalizeConfirmSingleEpisodeDownload(raw: unknown): boolean {
+  return typeof raw === 'boolean' ? raw : DEFAULT_CONFIRM_SINGLE_EPISODE_DOWNLOAD;
+}
+
 export interface SharedSettings {
   aniSkipSettings?: AniSkipSettings;
   endingThresholdSeconds?: number;
@@ -97,6 +292,9 @@ export interface SharedSettings {
   search_history?: SearchHistoryItem[];
   playerTapDelayMs?: number;
   malSettings?: MalSettings;
+  themeSettings?: ThemeSettings;
+  notificationSettings?: NotificationSettings;
+  confirmSingleEpisodeDownload?: boolean;
   [key: string]: unknown;
 }
 

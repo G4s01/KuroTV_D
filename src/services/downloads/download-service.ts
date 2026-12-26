@@ -1,6 +1,10 @@
 import { registerLocalEpisodeResolver } from '@/services/player';
 import { AnimeWorldScraper } from '@/services/scraper';
 import { AppStorage } from '@/services/storage';
+import {
+  DEFAULT_CONFIRM_SINGLE_EPISODE_DOWNLOAD,
+  normalizeConfirmSingleEpisodeDownload,
+} from '@/services/sync/types';
 import { isTauriRuntime } from '@/services/tauri/platform';
 import type { AnimeDetail, Episode } from '@/types';
 import type {
@@ -26,7 +30,7 @@ const MAX_CONSECUTIVE_PROBE_FAILURES = 2;
 export const DEFAULT_DOWNLOAD_SETTINGS: DownloadSettings = {
   customDirectoryUri: null,
   wifiOnly: false,
-  confirmSingleEpisodeDownload: false,
+  confirmSingleEpisodeDownload: DEFAULT_CONFIRM_SINGLE_EPISODE_DOWNLOAD,
 };
 
 export interface NativeTransferResult {
@@ -352,7 +356,13 @@ class DownloadManager {
   private loadSettings(): void {
     const saved = AppStorage.getObject<DownloadSettings>(STORAGE_KEY_SETTINGS);
     this.settings = saved
-      ? { ...DEFAULT_DOWNLOAD_SETTINGS, ...saved }
+      ? {
+          ...DEFAULT_DOWNLOAD_SETTINGS,
+          ...saved,
+          confirmSingleEpisodeDownload: normalizeConfirmSingleEpisodeDownload(
+            saved.confirmSingleEpisodeDownload
+          ),
+        }
       : { ...DEFAULT_DOWNLOAD_SETTINGS };
   }
 
@@ -454,8 +464,28 @@ class DownloadManager {
   }
 
   public setConfirmSingleEpisodeDownload(enabled: boolean): void {
-    this.settings.confirmSingleEpisodeDownload = enabled;
+    const normalized = normalizeConfirmSingleEpisodeDownload(enabled);
+    this.settings.confirmSingleEpisodeDownload = normalized;
     this.saveSettings();
+    AppStorage.recordSyncMutation('sharedSettings', {
+      confirmSingleEpisodeDownload: normalized,
+    });
+  }
+
+  /**
+   * Applies remotely synced download preferences without touching device-local
+   * settings (`customDirectoryUri`, `wifiOnly`) and without recording pending sync mutations.
+   */
+  public applyRemoteSettings(partial: {
+    confirmSingleEpisodeDownload?: unknown;
+  }): void {
+    if (!partial || typeof partial !== 'object') return;
+    if ('confirmSingleEpisodeDownload' in partial && partial.confirmSingleEpisodeDownload !== undefined) {
+      this.settings.confirmSingleEpisodeDownload = normalizeConfirmSingleEpisodeDownload(
+        partial.confirmSingleEpisodeDownload
+      );
+      this.saveSettings();
+    }
   }
 
   public async setCustomDirectoryPath(path: string | null): Promise<string | null> {

@@ -351,6 +351,30 @@ export function getContrastBadge(ratio: number): ContrastBadgeInfo {
   };
 }
 
+/**
+ * Computes high-contrast foreground text color (#000000 or #FFFFFF)
+ * from a hex background color using YIQ perceptual luminance.
+ */
+export function getContrastTextColor(hexColor?: string): string {
+  if (!hexColor || typeof hexColor !== 'string') return '#FFFFFF';
+  const clean = hexColor.replace('#', '').trim();
+  if (clean.length === 6 && /^[0-9a-fA-F]{6}$/.test(clean)) {
+    const r = parseInt(clean.substring(0, 2), 16);
+    const g = parseInt(clean.substring(2, 4), 16);
+    const b = parseInt(clean.substring(4, 6), 16);
+    const yiq = (r * 299 + g * 587 + b * 114) / 1000;
+    return yiq >= 150 ? '#000000' : '#FFFFFF';
+  }
+  if (clean.length === 3 && /^[0-9a-fA-F]{3}$/.test(clean)) {
+    const r = parseInt(clean[0] + clean[0], 16);
+    const g = parseInt(clean[1] + clean[1], 16);
+    const b = parseInt(clean[2] + clean[2], 16);
+    const yiq = (r * 299 + g * 587 + b * 114) / 1000;
+    return yiq >= 150 ? '#000000' : '#FFFFFF';
+  }
+  return '#FFFFFF';
+}
+
 export function deriveAccentTokens(
   primaryHex: string,
   mode: 'dark' | 'light'

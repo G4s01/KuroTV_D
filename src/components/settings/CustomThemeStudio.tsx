@@ -7,7 +7,9 @@ import {
   RotateCcw,
   Sparkles,
   Sun,
+  Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import { ConfirmModal } from '@/components/ConfirmModal';
 import {
@@ -17,8 +19,11 @@ import {
   getContrastBadge,
   getContrastRatio,
   getContrastTextColor,
-  sanitizeCustomThemeColors,
+  parseThemePaletteJson,
+  serializeThemePaletteJson,
   useTheme,
+  type ThemeColors,
+  type ThemeMode,
   type ThemeTokenGroupId,
   type ThemeTokenKey,
 } from '@/theme';
@@ -28,11 +33,54 @@ import styles from './appearance.module.css';
 
 type FilterGroup = 'all' | ThemeTokenGroupId;
 
-export const CustomThemeStudio: React.FC = () => {
+export interface CustomThemeStudioProps {
+  /** Optional named user-created custom theme being edited */
+  editingCustomTheme?: {
+    id: string;
+    name: string;
+    mode: ThemeMode;
+  } | null;
+  resolvedColorsOverride?: ThemeColors;
+  customOverridesOverride?: Partial<ThemeColors>;
+  effectiveModeOverride?: ThemeMode;
+  onRenameCustomTheme?: (nextName: string) => void;
+  onRequestDeleteCustomTheme?: () => void;
+  onCloseStudio?: () => void;
+  onSetTokenOverride?: (
+    key: ThemeTokenKey,
+    value: string,
+    options?: { commit?: boolean }
+  ) => void;
+  onSetPaletteOverride?: (colors: Partial<ThemeColors>, targetMode?: ThemeMode) => void;
+  onImportDualOverride?: (palettes: {
+    dark: Partial<ThemeColors>;
+    light: Partial<ThemeColors>;
+  }) => void;
+  onResetTokenOverride?: (key: ThemeTokenKey) => void;
+  onResetPaletteOverride?: (targetMode: ThemeMode) => void;
+  onCommitOverride?: () => void;
+}
+
+export const CustomThemeStudio: React.FC<CustomThemeStudioProps> = ({
+  editingCustomTheme = null,
+  resolvedColorsOverride,
+  customOverridesOverride,
+  effectiveModeOverride,
+  onRenameCustomTheme,
+  onRequestDeleteCustomTheme,
+  onCloseStudio,
+  onSetTokenOverride,
+  onSetPaletteOverride,
+  onImportDualOverride,
+  onResetTokenOverride,
+  onResetPaletteOverride,
+  onCommitOverride,
+}) => {
   const {
     theme,
-    mode,
-    customColors,
+    mode: ctxMode,
+    customColors: ctxCustomColors,
+    customPalettes,
     setCustomToken,
     commitCustomPalette,
     setCustomPalette,
@@ -40,19 +88,26 @@ export const CustomThemeStudio: React.FC = () => {
     resetCustomPalette,
   } = useTheme();
 
+  const effectiveMode: ThemeMode =
+    editingCustomTheme?.mode ?? effectiveModeOverride ?? ctxMode;
+  const effectiveColors: ThemeColors = resolvedColorsOverride ?? theme.colors;
+  const effectiveOverrides: Partial<ThemeColors> =
+    customOverridesOverride ??
+    (editingCustomTheme ? effectiveColors : ctxCustomColors);
+
   const [selectedTokenKey, setSelectedTokenKey] = React.useState<ThemeTokenKey>('primary');
   const [activeGroup, setActiveGroup] = React.useState<FilterGroup>('all');
   const [showJsonDrawer, setShowJsonDrawer] = React.useState(false);
   const [jsonDraft, setJsonDraft] = React.useState('');
   const [jsonError, setJsonError] = React.useState<string | null>(null);
   const [jsonNotice, setJsonNotice] = React.useState<string | null>(null);
-  const [copiedJson, setCopiedJson] = React.useState(false);
+  const [copiedJson, setCopiedJson] = React.useState<'single' | 'dual' | null>(null);
   const [showResetConfirm, setShowResetConfirm] = React.useState(false);
 
-  const primaryContrast = getContrastTextColor(theme.colors.primary);
+  const primaryContrast = getContrastTextColor(effectiveColors.primary);
   const overriddenKeys = React.useMemo(
-    () => new Set(Object.keys(customColors) as ThemeTokenKey[]),
-    [customColors]
+    () => new Set(Object.keys(effectiveOverrides) as ThemeTokenKey[]),
+    [effectiveOverrides]
   );
 
   const filteredTokens = React.useMemo(() => {
@@ -68,26 +123,70 @@ export const CustomThemeStudio: React.FC = () => {
 
   const paletteColors = React.useMemo(
     () => [
-      theme.colors.primary,
-      theme.colors.accent,
-      theme.colors.background,
-      theme.colors.card,
-      theme.colors.surface,
-      theme.colors.border,
-      theme.colors.text,
-      theme.colors.success,
+      effectiveColors.primary,
+      effectiveColors.accent,
+      effectiveColors.background,
+      effectiveColors.card,
+      effectiveColors.surface,
+      effectiveColors.border,
+      effectiveColors.text,
+      effectiveColors.success,
     ],
-    [theme.colors]
+    [effectiveColors]
   );
 
+  const handleSetToken = (
+    key: ThemeTokenKey,
+    value: string,
+    options?: { commit?: boolean }
+  ) => {
+    if (onSetTokenOverride) {
+      onSetTokenOverride(key, value, options);
+    } else {
+      setCustomToken(key, value, options);
+    }
+  };
+
+  const handleSetPalette = (colors: Partial<ThemeColors>, targetMode?: ThemeMode) => {
+    if (onSetPaletteOverride) {
+      onSetPaletteOverride(colors, targetMode ?? effectiveMode);
+    } else {
+      setCustomPalette(colors, targetMode ?? effectiveMode);
+    }
+  };
+
+  const handleResetToken = (key: ThemeTokenKey) => {
+    if (onResetTokenOverride) {
+      onResetTokenOverride(key);
+    } else {
+      resetCustomToken(key);
+    }
+  };
+
+  const handleResetPalette = () => {
+    if (onResetPaletteOverride) {
+      onResetPaletteOverride(effectiveMode);
+    } else {
+      resetCustomPalette(effectiveMode);
+    }
+  };
+
+  const handleCommit = () => {
+    if (onCommitOverride) {
+      onCommitOverride();
+    } else {
+      commitCustomPalette();
+    }
+  };
+
   const handleAutoDerive = () => {
-    const derived = deriveAccentTokens(theme.colors.primary, mode);
-    setCustomPalette(
+    const derived = deriveAccentTokens(effectiveColors.primary, effectiveMode);
+    handleSetPalette(
       {
-        ...customColors,
+        ...effectiveOverrides,
         ...derived,
       },
-      mode
+      effectiveMode
     );
   };
 
@@ -96,20 +195,41 @@ export const CustomThemeStudio: React.FC = () => {
     setShowJsonDrawer(nextOpen);
     setJsonError(null);
     setJsonNotice(null);
+    setCopiedJson(null);
     if (nextOpen) {
-      setJsonDraft(JSON.stringify({ version: 1, mode, colors: theme.colors }, null, 2));
+      setJsonDraft(
+        serializeThemePaletteJson({
+          kind: 'single',
+          mode: effectiveMode,
+          colors: effectiveColors,
+        })
+      );
     }
   };
 
-  const handleCopyJson = async () => {
-    const payload = JSON.stringify({ version: 1, mode, colors: theme.colors }, null, 2);
+  const handleCopyJson = async (kind: 'single' | 'dual') => {
+    const payload =
+      kind === 'dual'
+        ? serializeThemePaletteJson({
+            kind: 'dual',
+            customPalettes,
+          })
+        : serializeThemePaletteJson({
+            kind: 'single',
+            mode: effectiveMode,
+            colors: effectiveColors,
+          });
     setJsonDraft(payload);
     try {
       await navigator.clipboard?.writeText(payload);
-      setCopiedJson(true);
-      setJsonNotice('PALETTE JSON COPIATA NEGLI APPUNTI.');
+      setCopiedJson(kind);
+      setJsonNotice(
+        kind === 'dual'
+          ? 'PALETTE DUAL-MODE JSON COPIATA NEGLI APPUNTI.'
+          : 'PALETTE JSON COPIATA NEGLI APPUNTI.'
+      );
       setJsonError(null);
-      window.setTimeout(() => setCopiedJson(false), 1600);
+      window.setTimeout(() => setCopiedJson(null), 1600);
     } catch {
       setJsonNotice('COPIA IL TESTO JSON QUI SOPRA MANUALMENTE.');
     }
@@ -118,49 +238,45 @@ export const CustomThemeStudio: React.FC = () => {
   const handleImportJson = () => {
     setJsonError(null);
     setJsonNotice(null);
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(jsonDraft);
-    } catch {
-      setJsonError('JSON NON VALIDO. CONTROLLA PARENTESI E VIRGOLE.');
+    const parsed = parseThemePaletteJson(jsonDraft, effectiveMode);
+    if (!parsed.ok) {
+      setJsonError(parsed.error);
       return;
     }
 
-    const rawObj =
-      parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-        ? (parsed as Record<string, unknown>)
-        : null;
-    if (!rawObj) {
-      setJsonError('IL JSON DEVE ESSERE UN OGGETTO CON I COLORI DEL TEMA.');
+    if (parsed.kind === 'dual') {
+      if (onImportDualOverride) {
+        onImportDualOverride(parsed.customPalettes);
+      } else {
+        setCustomPalette(parsed.customPalettes.dark, 'dark');
+        setCustomPalette(parsed.customPalettes.light, 'light');
+      }
+      setJsonNotice(
+        `IMPORTATI ${parsed.darkCount} COLORI DARK E ${parsed.lightCount} COLORI LIGHT.`
+      );
       return;
     }
 
-    const candidateColors =
-      rawObj.colors && typeof rawObj.colors === 'object' && !Array.isArray(rawObj.colors)
-        ? rawObj.colors
-        : rawObj;
-    const sanitized = sanitizeCustomThemeColors(candidateColors);
-    const count = Object.keys(sanitized).length;
-    if (count === 0) {
-      setJsonError('NESSUN TOKEN COLORE VALIDO TROVATO NEL JSON.');
-      return;
-    }
-
-    const targetMode =
-      rawObj.mode === 'light' || rawObj.mode === 'dark' ? rawObj.mode : mode;
-    setCustomPalette(sanitized, targetMode);
-    setJsonNotice(`IMPORTATI ${count} COLORI IN CUSTOM ${targetMode.toUpperCase()}.`);
+    handleSetPalette(parsed.colors, parsed.mode);
+    setJsonNotice(
+      editingCustomTheme
+        ? `IMPORTATI ${parsed.tokenCount} COLORI NEL TEMA ${editingCustomTheme.name}.`
+        : `IMPORTATI ${parsed.tokenCount} COLORI IN CUSTOM ${parsed.mode.toUpperCase()}.`
+    );
   };
 
   const getTokenContrastBadge = (tokenKey: ThemeTokenKey) => {
     const meta = THEME_TOKEN_META.find((t) => t.key === tokenKey);
     if (!meta?.contrastAgainst) return null;
     if (meta.contrastAgainst === 'primaryContrast') {
-      const ratio = getContrastRatio(getContrastTextColor(theme.colors.primary), theme.colors.primary);
+      const ratio = getContrastRatio(
+        getContrastTextColor(effectiveColors.primary),
+        effectiveColors.primary
+      );
       return getContrastBadge(ratio);
     }
-    const bgColor = theme.colors[meta.contrastAgainst];
-    return getContrastBadge(getContrastRatio(theme.colors[tokenKey], bgColor));
+    const bgColor = effectiveColors[meta.contrastAgainst];
+    return getContrastBadge(getContrastRatio(effectiveColors[tokenKey], bgColor));
   };
 
   return (
@@ -173,20 +289,51 @@ export const CustomThemeStudio: React.FC = () => {
       <div className={styles.studioHeader}>
         <div className={styles.studioTitleGroup}>
           <div className={styles.studioTitleRow}>
-            <h2 className={styles.studioTitle}>STUDIO TEMA PERSONALIZZATO</h2>
+            <h2 className={styles.studioTitle}>
+              {editingCustomTheme
+                ? `MODIFICA: ${editingCustomTheme.name}`
+                : 'STUDIO TEMA PERSONALIZZATO'}
+            </h2>
             <span
               className={styles.studioModePill}
               style={{
-                backgroundColor: theme.colors.primary,
+                backgroundColor: effectiveColors.primary,
                 color: primaryContrast,
               }}
             >
-              {mode === 'dark' ? <Moon size={11} aria-hidden="true" /> : <Sun size={11} aria-hidden="true" />}
-              <span>{mode === 'dark' ? 'MODIFICA DARK' : 'MODIFICA LIGHT'}</span>
+              {effectiveMode === 'dark' ? (
+                <Moon size={11} aria-hidden="true" />
+              ) : (
+                <Sun size={11} aria-hidden="true" />
+              )}
+              <span>{effectiveMode === 'dark' ? 'MODIFICA DARK' : 'MODIFICA LIGHT'}</span>
             </span>
           </div>
+
+          {editingCustomTheme && onRenameCustomTheme && (
+            <div className={styles.studioRenameRow}>
+              <label
+                htmlFor="studio-custom-theme-name"
+                className={styles.studioRenameLabel}
+              >
+                NOME TEMA:
+              </label>
+              <input
+                id="studio-custom-theme-name"
+                type="text"
+                value={editingCustomTheme.name}
+                onChange={(e) => onRenameCustomTheme(e.target.value)}
+                maxLength={32}
+                placeholder="ES. MIDNIGHT GOLD"
+                className={styles.studioRenameInput}
+                data-testid="studio-custom-theme-name-input"
+              />
+            </div>
+          )}
+
           <p className={styles.studioSubtitle}>
-            {overriddenKeys.size} / {THEME_TOKEN_META.length} TOKEN PERSONALIZZATI • TUTTE LE VARIABILI CSS SONO MODIFICABILI LIVE
+            {overriddenKeys.size} / {THEME_TOKEN_META.length} TOKEN PERSONALIZZATI • TUTTE LE
+            VARIABILI CSS SONO MODIFICABILI LIVE
           </p>
         </div>
 
@@ -223,14 +370,38 @@ export const CustomThemeStudio: React.FC = () => {
             <RotateCcw size={13} aria-hidden="true" />
             <span>RESET</span>
           </button>
+
+          {editingCustomTheme && onRequestDeleteCustomTheme && (
+            <button
+              type="button"
+              className={`${styles.studioActionBtn} ${styles.studioDangerBtn}`}
+              onClick={onRequestDeleteCustomTheme}
+              data-testid="studio-delete-custom-theme-btn"
+            >
+              <Trash2 size={13} aria-hidden="true" />
+              <span>ELIMINA</span>
+            </button>
+          )}
+
+          {onCloseStudio && (
+            <button
+              type="button"
+              className={styles.studioActionBtn}
+              onClick={onCloseStudio}
+              data-testid="custom-close-studio-btn"
+            >
+              <X size={13} aria-hidden="true" />
+              <span>CHIUDI STUDIO</span>
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Inline JSON Export / Import Panel */}
+      {/* Inline JSON Export / Import Panel (Single, Flat & Dual-Mode) */}
       {showJsonDrawer && (
         <div className={styles.jsonDrawer} data-testid="custom-json-drawer">
           <span className={styles.sectionMicroLabel}>
-            ESPORTA O IMPORTA LA PALETTE COMPLETA (JSON)
+            ESPORTA O IMPORTA PALETTE (SINGLE-MODE, FLAT O DUAL-MODE JSON)
           </span>
           <textarea
             className={styles.jsonTextarea}
@@ -241,7 +412,11 @@ export const CustomThemeStudio: React.FC = () => {
             data-testid="custom-json-textarea"
           />
           {jsonError && (
-            <div className={settingsStyles.errorBox} role="alert" data-testid="custom-json-error">
+            <div
+              className={settingsStyles.errorBox}
+              role="alert"
+              data-testid="custom-json-error"
+            >
               {jsonError}
             </div>
           )}
@@ -257,17 +432,36 @@ export const CustomThemeStudio: React.FC = () => {
             <button
               type="button"
               className={styles.studioActionBtn}
-              onClick={handleCopyJson}
+              onClick={() => void handleCopyJson('single')}
               data-testid="custom-json-copy-btn"
             >
-              {copiedJson ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
-              <span>{copiedJson ? 'COPIATO' : 'COPIA JSON'}</span>
+              {copiedJson === 'single' ? (
+                <Check size={13} aria-hidden="true" />
+              ) : (
+                <Copy size={13} aria-hidden="true" />
+              )}
+              <span>{copiedJson === 'single' ? 'COPIATO' : 'COPIA JSON'}</span>
             </button>
+            {!editingCustomTheme && (
+              <button
+                type="button"
+                className={styles.studioActionBtn}
+                onClick={() => void handleCopyJson('dual')}
+                data-testid="custom-json-copy-dual-btn"
+              >
+                {copiedJson === 'dual' ? (
+                  <Check size={13} aria-hidden="true" />
+                ) : (
+                  <Copy size={13} aria-hidden="true" />
+                )}
+                <span>{copiedJson === 'dual' ? 'COPIATO DUAL' : 'COPIA DUAL-MODE'}</span>
+              </button>
+            )}
             <button
               type="button"
               className={settingsStyles.primaryBtn}
               style={{
-                backgroundColor: theme.colors.primary,
+                backgroundColor: effectiveColors.primary,
                 color: primaryContrast,
                 minHeight: '36px',
               }}
@@ -294,8 +488,8 @@ export const CustomThemeStudio: React.FC = () => {
               style={
                 activeGroup === 'all'
                   ? {
-                      backgroundColor: theme.colors.primary,
-                      borderColor: theme.colors.primary,
+                      backgroundColor: effectiveColors.primary,
+                      borderColor: effectiveColors.primary,
                       color: primaryContrast,
                     }
                   : undefined
@@ -318,8 +512,8 @@ export const CustomThemeStudio: React.FC = () => {
                   style={
                     isSelected
                       ? {
-                          backgroundColor: theme.colors.primary,
-                          borderColor: theme.colors.primary,
+                          backgroundColor: effectiveColors.primary,
+                          borderColor: effectiveColors.primary,
                           color: primaryContrast,
                         }
                       : undefined
@@ -335,16 +529,16 @@ export const CustomThemeStudio: React.FC = () => {
 
           <div className={styles.tokenRows} data-testid="custom-token-list">
             {filteredTokens.map((token) => {
-              const tokenValue = theme.colors[token.key];
+              const tokenValue = effectiveColors[token.key];
               const isSelected = selectedMeta.key === token.key;
               const isOverridden = overriddenKeys.has(token.key);
               const contrastBadge = getTokenContrastBadge(token.key);
               const badgeColor =
                 contrastBadge?.level === 'AAA' || contrastBadge?.level === 'AA'
-                  ? theme.colors.success
+                  ? effectiveColors.success
                   : contrastBadge?.level === 'AA*'
-                    ? theme.colors.warning
-                    : theme.colors.error;
+                    ? effectiveColors.warning
+                    : effectiveColors.error;
 
               return (
                 <div key={token.key} className={styles.tokenRowWrap}>
@@ -368,7 +562,7 @@ export const CustomThemeStudio: React.FC = () => {
                           {isOverridden && (
                             <span
                               className={styles.tokenModifiedDot}
-                              style={{ backgroundColor: theme.colors.primary }}
+                              style={{ backgroundColor: effectiveColors.primary }}
                               title="PERSONALIZZATO"
                               aria-label="PERSONALIZZATO"
                             />
@@ -397,7 +591,7 @@ export const CustomThemeStudio: React.FC = () => {
                     <button
                       type="button"
                       className={styles.tokenResetBtn}
-                      onClick={() => resetCustomToken(token.key)}
+                      onClick={() => handleResetToken(token.key)}
                       title={`RIPRISTINA ${token.label}`}
                       aria-label={`RIPRISTINA ${token.label}`}
                       data-testid={`custom-token-reset-${token.key}`}
@@ -414,23 +608,27 @@ export const CustomThemeStudio: React.FC = () => {
         {/* Right: Sticky Gradient Color Picker */}
         <CustomColorPicker
           meta={selectedMeta}
-          value={theme.colors[selectedMeta.key]}
+          value={effectiveColors[selectedMeta.key]}
           isOverridden={overriddenKeys.has(selectedMeta.key)}
           paletteColors={paletteColors}
-          onChange={(nextVal, options) => setCustomToken(selectedMeta.key, nextVal, options)}
-          onCommit={commitCustomPalette}
-          onReset={() => resetCustomToken(selectedMeta.key)}
+          onChange={(nextVal, options) => handleSetToken(selectedMeta.key, nextVal, options)}
+          onCommit={handleCommit}
+          onReset={() => handleResetToken(selectedMeta.key)}
         />
       </div>
 
       <ConfirmModal
         visible={showResetConfirm}
         title="RIPRISTINA TEMA PERSONALIZZATO"
-        message={`VUOI AZZERARE TUTTI I COLORI PERSONALIZZATI DELLA MODALITÀ ${mode === 'dark' ? 'DARK' : 'LIGHT'} E TORNARE AI VALORI PREDEFINITI?`}
+        message={
+          editingCustomTheme
+            ? `VUOI AZZERARE TUTTI I COLORI DEL TEMA ${editingCustomTheme.name} E TORNARE AI VALORI PREDEFINITI ${effectiveMode === 'dark' ? 'DARK' : 'LIGHT'}?`
+            : `VUOI AZZERARE TUTTI I COLORI PERSONALIZZATI DELLA MODALITÀ ${effectiveMode === 'dark' ? 'DARK' : 'LIGHT'} E TORNARE AI VALORI PREDEFINITI?`
+        }
         variant="danger"
         confirmText="RIPRISTINA"
         onConfirm={() => {
-          resetCustomPalette(mode);
+          handleResetPalette();
           setShowResetConfirm(false);
         }}
         onCancel={() => setShowResetConfirm(false)}

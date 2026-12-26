@@ -5,21 +5,30 @@ import { AppearanceSettingsView } from '@/components/settings/ThemeSettingsCard'
 import { AppStorage, StorageKeys } from '@/services/storage/app-storage';
 import { desktopStorageAdapter } from '@/services/storage/storage-adapter';
 import {
+  DEFAULT_OLED_COLORS,
+  MAX_CUSTOM_THEMES,
   THEME_TOKEN_KEYS,
   THEME_TOKEN_META,
   ThemeProvider,
+  createCustomThemeEntry,
   deriveAccentTokens,
   formatRgba,
   getContrastBadge,
   getContrastRatio,
+  getUserCustomThemeById,
   hexToHsv,
   hexToRgb,
   hsvToHex,
   normalizeColorInput,
+  normalizeThemeSettings,
   parseColorToRgba,
+  parseThemePaletteJson,
   resolveTheme,
+  resolveThemeColors,
   rgbToHex,
   sanitizeCustomThemeColors,
+  sanitizeCustomThemes,
+  serializeThemePaletteJson,
   syncThemeCssVariables,
   useTheme,
 } from '@/theme';
@@ -352,5 +361,214 @@ describe('AppearanceSettingsView & CustomThemeStudio UI', () => {
     expect(document.documentElement.getAttribute('data-theme-mode')).toBe('light');
     expect(document.documentElement.style.getPropertyValue('--kuro-primary')).toBe('#3B6EA5');
     expect(screen.getByTestId('theme-toggle-mode-btn')).toHaveTextContent('MODALITÀ: LIGHT');
+  });
+
+  it('sanitizes customThemes, enforces cap 24, normalizes legacy aliases, and parses single/flat/dual JSON', () => {
+    const valid = createCustomThemeEntry({
+      id: 'user-midnight',
+      name: '  midnight   gold ',
+      mode: 'dark',
+      colors: {
+        primary: '#f59e0b',
+        background: 'rgba(0,0,0,0.5)', // rejected on opaque token -> defaults to #000000
+        focusGlow: 'rgba(245, 158, 11, 0.3)', // allowed
+      },
+      createdAt: 100,
+      updatedAt: 200,
+    });
+
+    const sanitized = sanitizeCustomThemes([
+      { id: 'tokyo-night', name: 'COLLISION', mode: 'dark', colors: {} }, // curated collision rejected
+      { id: 'INVALID ID!', name: 'BAD', mode: 'dark', colors: {} }, // bad regex rejected
+      { id: 'user-empty', name: '   ', mode: 'dark', colors: {} }, // empty name rejected
+      valid,
+      { ...valid, name: 'MIDNIGHT OLDER', updatedAt: 150 }, // older duplicate ignored
+      { ...valid, name: 'MIDNIGHT NEWER', updatedAt: 300 }, // newer duplicate wins
+    ]);
+
+    expect(sanitized).toHaveLength(1);
+    expect(sanitized[0].id).toBe('user-midnight');
+    expect(sanitized[0].name).toBe('MIDNIGHT NEWER');
+    expect(sanitized[0].colors.primary).toBe('#F59E0B');
+    expect(sanitized[0].colors.background).toBe('#000000');
+    expect(sanitized[0].colors.focusGlow).toBe('rgba(245, 158, 11, 0.3)');
+    expect(Object.keys(sanitized[0].colors)).toHaveLength(19);
+    expect(getUserCustomThemeById(sanitized, 'user-midnight')?.name).toBe('MIDNIGHT NEWER');
+
+    // Enforce MAX_CUSTOM_THEMES = 24
+    const overflow = Array.from({ length: MAX_CUSTOM_THEMES + 6 }, (_, i) => ({
+      id: `user-theme-${i}`,
+      name: `TEMA ${i}`,
+      mode: 'dark',
+      colors: { primary: '#3B82F6' },
+      createdAt: i,
+      updatedAt: i,
+    }));
+    expect(sanitizeCustomThemes(overflow)).toHaveLength(MAX_CUSTOM_THEMES);
+
+    // normalizeThemeSettings: legacy alias 'default' -> 'oled', custom forces presetId null, user theme locks mode
+    const normLegacy = normalizeThemeSettings({ family: 'default', mode: 'dark', presetId: 'tokyo-night' });
+    expect(normLegacy.family).toBe('oled');
+    expect(normLegacy.presetId).toBe('tokyo-night');
+
+    const normCustom = normalizeThemeSettings({ family: 'custom', mode: 'light', presetId: 'tokyo-night' });
+    expect(normCustom.family).toBe('custom');
+    expect(normCustom.presetId).toBeNull();
+
+    const normUser = normalizeThemeSettings({
+      family: 'pikachu',
+      mode: 'light', // mismatched -> forced to user theme mode ('dark')
+      presetId: 'user-midnight',
+      customThemes: sanitized,
+    });
+    expect(normUser.family).toBe('oled');
+    expect(normUser.mode).toBe('dark');
+    expect(normUser.presetId).toBe('user-midnight');
+    expect(resolveThemeColors(normUser).primary).toBe('#F59E0B');
+
+    // JSON parse/serialize: single, flat, and dual-mode
+    const singleJson = serializeThemePaletteJson({
+      kind: 'single',
+      mode: 'dark',
+      colors: { ...DEFAULT_OLED_COLORS, primary: '#123456' },
+    });
+    const parsedSingle = parseThemePaletteJson(singleJson, 'light');
+    expect(parsedSingle).toMatchObject({ ok: true, kind: 'single', mode: 'dark' });
+
+    const parsedFlat = parseThemePaletteJson(
+      JSON.stringify({ primary: '#10b981', background: 'rgba(1,2,3,0.4)', overlay: 'rgba(0,0,0,0.6)' }),
+      'dark'
+    );
+    expect(parsedFlat.ok).toBe(true);
+    if (parsedFlat.ok && parsedFlat.kind === 'single') {
+      expect(parsedFlat.colors).toEqual({
+        primary: '#10B981',
+        overlay: 'rgba(0, 0, 0, 0.6)',
+      });
+    }
+
+    const dualJson = serializeThemePaletteJson({
+      kind: 'dual',
+      customPalettes: {
+        dark: { primary: '#00F5D4' },
+        light: { primary: '#C2185B', background: '#FFF7FA' },
+      },
+    });
+    const parsedDual = parseThemePaletteJson(dualJson, 'dark');
+    expect(parsedDual).toMatchObject({
+      ok: true,
+      kind: 'dual',
+      darkCount: 1,
+      lightCount: 2,
+      tokenCount: 3,
+    });
+  });
+
+  it('supports customThemes CRUD (create, rename, edit token, dual JSON import, delete via ConfirmModal) and cap at 24', () => {
+    render(
+      <ThemeProvider>
+        <AppearanceSettingsView onBack={vi.fn()} />
+      </ThemeProvider>
+    );
+
+    expect(screen.getByTestId('theme-live-preview')).toBeInTheDocument();
+    expect(screen.getByTestId('user-custom-themes-empty')).toBeInTheDocument();
+    expect(screen.queryByTestId('custom-theme-studio')).not.toBeInTheDocument();
+
+    // Create a new custom theme via modal
+    fireEvent.click(screen.getByTestId('theme-create-custom-btn'));
+    expect(screen.getByTestId('create-custom-theme-modal')).toBeInTheDocument();
+    fireEvent.change(screen.getByTestId('create-custom-theme-name-input'), {
+      target: { value: 'Midnight Gold' },
+    });
+    fireEvent.click(screen.getByTestId('create-custom-theme-mode-dark'));
+    fireEvent.click(screen.getByTestId('create-custom-theme-base-blank'));
+    fireEvent.click(screen.getByTestId('create-custom-theme-submit-btn'));
+
+    // Studio opens automatically while preview remains visible
+    expect(screen.getByTestId('custom-theme-studio')).toBeInTheDocument();
+    expect(screen.getByTestId('theme-live-preview')).toBeInTheDocument();
+    expect(screen.getByTestId('studio-custom-theme-name-input')).toHaveValue('MIDNIGHT GOLD');
+
+    // Rename & edit primary token
+    fireEvent.change(screen.getByTestId('studio-custom-theme-name-input'), {
+      target: { value: 'Amber Night' },
+    });
+    fireEvent.change(screen.getByTestId('theme-custom-color-input'), {
+      target: { value: '#F59E0B' },
+    });
+    expect(document.documentElement.style.getPropertyValue('--kuro-primary')).toBe('#F59E0B');
+    expect(screen.getByTestId('theme-live-preview-label')).toHaveTextContent('AMBER NIGHT • DARK');
+
+    const storedThemes = AppStorage.getCustomThemes();
+    expect(storedThemes).toHaveLength(1);
+    expect(storedThemes[0].name).toBe('AMBER NIGHT');
+    expect(storedThemes[0].colors.primary).toBe('#F59E0B');
+
+    // Close studio -> stays hidden until edited or CUSTOM clicked
+    fireEvent.click(screen.getByTestId('custom-close-studio-btn'));
+    expect(screen.queryByTestId('custom-theme-studio')).not.toBeInTheDocument();
+    expect(screen.getByTestId('theme-live-preview')).toBeInTheDocument();
+
+    // Dual-mode JSON import inside scratchpad studio
+    fireEvent.click(screen.getByTestId('theme-palette-custom'));
+    expect(screen.getByTestId('custom-theme-studio')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('custom-json-toggle-btn'));
+    fireEvent.change(screen.getByTestId('custom-json-textarea'), {
+      target: {
+        value: JSON.stringify({
+          version: 1,
+          customPalettes: {
+            dark: { primary: '#22D3EE', background: '#081018' },
+            light: { primary: '#BE123C', background: '#FFF1F2' },
+          },
+        }),
+      },
+    });
+    fireEvent.click(screen.getByTestId('custom-json-import-btn'));
+    expect(screen.getByTestId('custom-json-notice')).toHaveTextContent(
+      'IMPORTATI 2 COLORI DARK E 2 COLORI LIGHT.'
+    );
+    expect(AppStorage.getCustomThemePalette('dark')).toEqual({
+      primary: '#22D3EE',
+      background: '#081018',
+    });
+    expect(AppStorage.getCustomThemePalette('light')).toEqual({
+      primary: '#BE123C',
+      background: '#FFF1F2',
+    });
+
+    // Delete custom theme via ConfirmModal (no window.confirm)
+    const themeId = storedThemes[0].id;
+    fireEvent.click(screen.getByTestId(`user-theme-delete-${themeId}`));
+    expect(
+      screen.getByRole('heading', { name: 'ELIMINA TEMA PERSONALIZZATO' })
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'ELIMINA' }));
+    expect(AppStorage.getCustomThemes()).toHaveLength(0);
+    expect(screen.getByTestId('user-custom-themes-empty')).toBeInTheDocument();
+  });
+
+  it('disables + NUOVO TEMA when reaching MAX_CUSTOM_THEMES (24)', () => {
+    const fullList = Array.from({ length: MAX_CUSTOM_THEMES }, (_, i) =>
+      createCustomThemeEntry({
+        id: `user-cap-${i}`,
+        name: `TEMA ${i + 1}`,
+        mode: i % 2 === 0 ? 'dark' : 'light',
+        colors: { primary: '#7AA2F7' },
+        createdAt: 1000 + i,
+        updatedAt: 1000 + i,
+      })
+    );
+    AppStorage.saveCustomThemes(fullList, true);
+
+    render(
+      <ThemeProvider>
+        <AppearanceSettingsView onBack={vi.fn()} />
+      </ThemeProvider>
+    );
+
+    expect(screen.getByText('TEMI AGGIUNTIVI CREATI (24 / 24)')).toBeInTheDocument();
+    expect(screen.getByTestId('theme-create-custom-btn')).toBeDisabled();
   });
 });

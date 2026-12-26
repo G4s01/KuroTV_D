@@ -12,6 +12,7 @@ import styles from './appearance.module.css';
 
 export interface ThemeLivePreviewProps {
   theme: AppTheme;
+  activeLabel?: string;
 }
 
 function getLevelColor(level: ContrastLevel, theme: AppTheme): string {
@@ -30,7 +31,8 @@ function renderLevelIcon(level: ContrastLevel, color: string) {
   return <XCircle size={12} style={{ color, flexShrink: 0 }} aria-hidden="true" />;
 }
 
-export const ThemeLivePreview: React.FC<ThemeLivePreviewProps> = React.memo(({ theme }) => {
+export const ThemeLivePreview: React.FC<ThemeLivePreviewProps> = React.memo(
+  ({ theme, activeLabel }) => {
   const { colors } = theme;
   const primaryContrast = getContrastTextColor(colors.primary);
 
@@ -40,7 +42,21 @@ export const ThemeLivePreview: React.FC<ThemeLivePreviewProps> = React.memo(({ t
 
   return (
     <div className={settingsStyles.card} data-testid="theme-live-preview">
-      <h2 className={settingsStyles.cardTitle}>ANTEPRIMA LIVE &amp; CONTRASTO WCAG</h2>
+      <div className={styles.previewTitleRow}>
+        <h2 className={settingsStyles.cardTitle}>ANTEPRIMA LIVE &amp; CONTRASTO WCAG</h2>
+        {activeLabel && (
+          <span
+            className={styles.previewActivePill}
+            style={{
+              backgroundColor: colors.primary,
+              color: primaryContrast,
+            }}
+            data-testid="theme-live-preview-label"
+          >
+            {activeLabel}
+          </span>
+        )}
+      </div>
 
       <div
         className={styles.previewShell}

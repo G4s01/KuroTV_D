@@ -1,3 +1,4 @@
+import { DownloadService } from '@/services/downloads/download-service';
 import {
   AppStorage,
   StorageKeys,
@@ -21,7 +22,12 @@ import {
 } from './mal-bridge';
 import { mergeLocalAndRemote } from './merge';
 import {
+  DEFAULT_CONFIRM_SINGLE_EPISODE_DOWNLOAD,
+  DEFAULT_THEME_SETTINGS,
+  normalizeConfirmSingleEpisodeDownload,
   normalizeMalSettings,
+  normalizeNotificationSettings,
+  normalizeThemeSettings,
   type CreateProfileRequest,
   type DeltaPushRequest,
   type DeviceItem,
@@ -268,6 +274,15 @@ function sanitizePushPayload(
     const nextSharedSettings: Record<string, unknown> = {
       ...sanitized.sharedSettings,
     };
+    // Strictly exclude device-local-only keys from ever being pushed
+    delete nextSharedSettings['player.brightness'];
+    delete nextSharedSettings.brightness;
+    delete nextSharedSettings.navBarMode;
+    delete nextSharedSettings.customDirectoryUri;
+    delete nextSharedSettings.wifiOnly;
+    delete nextSharedSettings.NOTIFICATION_STATE;
+    delete nextSharedSettings.notificationState;
+
     if ('malSettings' in nextSharedSettings) {
       if (
         nextSharedSettings.malSettings &&
@@ -280,6 +295,41 @@ function sanitizePushPayload(
       } else {
         delete nextSharedSettings.malSettings;
       }
+    }
+    if ('themeSettings' in nextSharedSettings) {
+      if (
+        nextSharedSettings.themeSettings &&
+        typeof nextSharedSettings.themeSettings === 'object' &&
+        !Array.isArray(nextSharedSettings.themeSettings)
+      ) {
+        nextSharedSettings.themeSettings = normalizeThemeSettings(
+          nextSharedSettings.themeSettings
+        );
+      } else {
+        delete nextSharedSettings.themeSettings;
+      }
+    }
+    if ('notificationSettings' in nextSharedSettings) {
+      if (
+        nextSharedSettings.notificationSettings &&
+        typeof nextSharedSettings.notificationSettings === 'object' &&
+        !Array.isArray(nextSharedSettings.notificationSettings)
+      ) {
+        nextSharedSettings.notificationSettings = normalizeNotificationSettings(
+          nextSharedSettings.notificationSettings
+        );
+      } else {
+        delete nextSharedSettings.notificationSettings;
+      }
+    }
+    if (
+      'confirmSingleEpisodeDownload' in nextSharedSettings &&
+      nextSharedSettings.confirmSingleEpisodeDownload !== undefined
+    ) {
+      nextSharedSettings.confirmSingleEpisodeDownload =
+        normalizeConfirmSingleEpisodeDownload(
+          nextSharedSettings.confirmSingleEpisodeDownload
+        );
     }
     sanitized.sharedSettings = nextSharedSettings;
   }
@@ -1584,14 +1634,58 @@ class SyncManagerClass {
       );
 
       let appliedRemoteMalSettings = false;
+      let appliedRemoteThemeSettings = false;
+      let appliedRemoteNotificationSettings = false;
+      let appliedRemoteConfirmDownload = false;
+      let hadLegacyThemeKeys = false;
       if (
         mergedState.sharedSettings &&
         Object.keys(mergedState.sharedSettings).length > 0
       ) {
-        const { malSettings: mergedMalSettings, ...appSharedSettings } =
-          mergedState.sharedSettings;
+        const {
+          malSettings: mergedMalSettings,
+          themeSettings: mergedThemeSettings,
+          notificationSettings: mergedNotificationSettings,
+          confirmSingleEpisodeDownload: mergedConfirmDownload,
+          'player.brightness': _omitBrightness,
+          navBarMode: _omitNavBarMode,
+          customDirectoryUri: _omitCustomDir,
+          wifiOnly: _omitWifiOnly,
+          NOTIFICATION_STATE: _omitNotifState,
+          ...appSharedSettings
+        } = mergedState.sharedSettings;
+        hadLegacyThemeKeys = Boolean(
+          'themeFamily' in appSharedSettings ||
+            'themeMode' in appSharedSettings ||
+            'themePresetId' in appSharedSettings
+        );
         if (Object.keys(appSharedSettings).length > 0) {
           AppStorage.saveSettings(appSharedSettings, true);
+        }
+        if (
+          mergedThemeSettings &&
+          typeof mergedThemeSettings === 'object' &&
+          !Array.isArray(mergedThemeSettings)
+        ) {
+          AppStorage.applyThemeSettings(mergedThemeSettings, true);
+          appliedRemoteThemeSettings = true;
+        }
+        if (
+          mergedNotificationSettings &&
+          typeof mergedNotificationSettings === 'object' &&
+          !Array.isArray(mergedNotificationSettings)
+        ) {
+          AppStorage.saveNotificationSettings(
+            mergedNotificationSettings as Record<string, unknown>,
+            true
+          );
+          appliedRemoteNotificationSettings = true;
+        }
+        if (mergedConfirmDownload !== undefined) {
+          DownloadService.applyRemoteSettings({
+            confirmSingleEpisodeDownload: mergedConfirmDownload,
+          });
+          appliedRemoteConfirmDownload = true;
         }
         if (
           mergedMalSettings &&
@@ -1605,6 +1699,23 @@ class SyncManagerClass {
           );
           appliedRemoteMalSettings = true;
         }
+      }
+      if (!appliedRemoteThemeSettings) {
+        if (hadLegacyThemeKeys) {
+          AppStorage.saveCustomThemes([], true);
+          AppStorage.resetCustomThemePalette('dark', true);
+          AppStorage.resetCustomThemePalette('light', true);
+        } else {
+          AppStorage.applyThemeSettings(DEFAULT_THEME_SETTINGS, true);
+        }
+      }
+      if (!appliedRemoteNotificationSettings) {
+        AppStorage.clearNotificationSettings();
+      }
+      if (!appliedRemoteConfirmDownload) {
+        DownloadService.applyRemoteSettings({
+          confirmSingleEpisodeDownload: DEFAULT_CONFIRM_SINGLE_EPISODE_DOWNLOAD,
+        });
       }
       if (!appliedRemoteMalSettings) {
         notifyMalSettingsSynced(getMalSettingsForScope(profileId));
@@ -2247,6 +2358,12 @@ class SyncManagerClass {
           historyRetentionDays: settings.historyRetentionDays,
           searchHistoryRetentionDays: settings.searchHistoryRetentionDays,
           playerTapDelayMs: settings.playerTapDelayMs,
+          themeSettings: AppStorage.getThemeSettingsSnapshot(),
+          confirmSingleEpisodeDownload:
+            DownloadService.getSettings().confirmSingleEpisodeDownload,
+          ...(AppStorage.hasNotificationSettings()
+            ? { notificationSettings: AppStorage.getNotificationSettings() }
+            : {}),
         };
         if (activeScopeId !== 'local') {
           sharedSettings.malSettings = getMalSettingsForScope(activeScopeId);
@@ -2317,10 +2434,42 @@ class SyncManagerClass {
         );
 
         if (mergedState.sharedSettings) {
-          const { malSettings: mergedMalSettings, ...appSharedSettings } =
-            mergedState.sharedSettings;
+          const {
+            malSettings: mergedMalSettings,
+            themeSettings: mergedThemeSettings,
+            notificationSettings: mergedNotificationSettings,
+            confirmSingleEpisodeDownload: mergedConfirmDownload,
+            'player.brightness': _omitBrightness,
+            navBarMode: _omitNavBarMode,
+            customDirectoryUri: _omitCustomDir,
+            wifiOnly: _omitWifiOnly,
+            NOTIFICATION_STATE: _omitNotifState,
+            ...appSharedSettings
+          } = mergedState.sharedSettings;
           if (Object.keys(appSharedSettings).length > 0) {
             AppStorage.saveSettings(appSharedSettings, true);
+          }
+          if (
+            mergedThemeSettings &&
+            typeof mergedThemeSettings === 'object' &&
+            !Array.isArray(mergedThemeSettings)
+          ) {
+            AppStorage.applyThemeSettings(mergedThemeSettings, true);
+          }
+          if (
+            mergedNotificationSettings &&
+            typeof mergedNotificationSettings === 'object' &&
+            !Array.isArray(mergedNotificationSettings)
+          ) {
+            AppStorage.saveNotificationSettings(
+              mergedNotificationSettings as Record<string, unknown>,
+              true
+            );
+          }
+          if (mergedConfirmDownload !== undefined) {
+            DownloadService.applyRemoteSettings({
+              confirmSingleEpisodeDownload: mergedConfirmDownload,
+            });
           }
           if (
             activeScopeId !== 'local' &&

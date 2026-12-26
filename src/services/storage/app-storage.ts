@@ -1,3 +1,18 @@
+import {
+  getCustomThemePresetById,
+  getUserCustomThemeById,
+  normalizeThemeSettings,
+  sanitizeCustomThemes,
+  type CustomThemeEntry,
+  type ThemeFamily as ResolvedThemeFamily,
+  type ThemeMode as ResolvedThemeMode,
+  type ThemeSettings,
+} from '@/theme/customPresets';
+import { persistThemeSettingsFoucKeys } from '@/theme/fouc';
+import {
+  normalizeNotificationSettings,
+  type NotificationSettings,
+} from '@/services/sync/types';
 import type { AnimeItem } from '@/types/anime';
 import type { AniSkipMode, AniSkipSettings } from '@/types/aniskip';
 import { DEFAULT_ANISKIP_SETTINGS } from '@/types/aniskip';
@@ -16,6 +31,8 @@ export const StorageKeys = {
   CUSTOM_COLORS_CUSTOM: 'settings.customColors.custom',
   CUSTOM_COLORS_CUSTOM_DARK: 'settings.customColors.custom.dark',
   CUSTOM_COLORS_CUSTOM_LIGHT: 'settings.customColors.custom.light',
+  CUSTOM_THEMES: 'settings.customThemes',
+  NOTIFICATION_SETTINGS: 'settings.notificationSettings',
   FAVORITES: 'user.favorites',
   WATCH_HISTORY: 'user.history',
   WATCH_PROGRESS_PREFIX: 'user.progress.',
@@ -533,6 +550,20 @@ export const AppStorage = {
           hasShared = true;
         }
       }
+      const themeKeys = [
+        'themeMode',
+        'themeFamily',
+        'themePresetId',
+        'pikachuMode',
+        'orchidMode',
+        'rainbowMode',
+        'customMode',
+        'customColors',
+      ] as const;
+      if (themeKeys.some((k) => k in normalizedPartial && normalizedPartial[k] !== undefined)) {
+        sharedMutation.themeSettings = AppStorage.getThemeSettingsSnapshot();
+        hasShared = true;
+      }
       if (hasShared) {
         AppStorage.recordSyncMutation('sharedSettings', sharedMutation);
       }
@@ -659,7 +690,11 @@ export const AppStorage = {
     return {};
   },
 
-  setCustomThemePalette: (mode: CustomMode, colors: Record<string, string>): void => {
+  setCustomThemePalette: (
+    mode: CustomMode,
+    colors: Record<string, string>,
+    isRemoteSync = false
+  ): void => {
     const key =
       mode === 'light'
         ? StorageKeys.CUSTOM_COLORS_CUSTOM_LIGHT
@@ -669,15 +704,20 @@ export const AppStorage = {
       if (mode === 'dark') {
         AppStorage.remove(StorageKeys.CUSTOM_COLORS_CUSTOM);
       }
-      return;
+    } else {
+      AppStorage.setObject(key, colors);
+      if (mode === 'dark' && colors.primary) {
+        AppStorage.setObject(StorageKeys.CUSTOM_COLORS_CUSTOM, { primary: colors.primary });
+      }
     }
-    AppStorage.setObject(key, colors);
-    if (mode === 'dark' && colors.primary) {
-      AppStorage.setObject(StorageKeys.CUSTOM_COLORS_CUSTOM, { primary: colors.primary });
+    if (!isRemoteSync) {
+      AppStorage.recordSyncMutation('sharedSettings', {
+        themeSettings: AppStorage.getThemeSettingsSnapshot(),
+      });
     }
   },
 
-  resetCustomThemePalette: (mode: CustomMode): void => {
+  resetCustomThemePalette: (mode: CustomMode, isRemoteSync = false): void => {
     const key =
       mode === 'light'
         ? StorageKeys.CUSTOM_COLORS_CUSTOM_LIGHT
@@ -686,6 +726,153 @@ export const AppStorage = {
     if (mode === 'dark') {
       AppStorage.remove(StorageKeys.CUSTOM_COLORS_CUSTOM);
     }
+    if (!isRemoteSync) {
+      AppStorage.recordSyncMutation('sharedSettings', {
+        themeSettings: AppStorage.getThemeSettingsSnapshot(),
+      });
+    }
+  },
+
+  getCustomThemes: (): CustomThemeEntry[] => {
+    const raw = AppStorage.getObject<unknown>(StorageKeys.CUSTOM_THEMES);
+    return sanitizeCustomThemes(raw);
+  },
+
+  saveCustomThemes: (
+    themes: CustomThemeEntry[],
+    isRemoteSync = false
+  ): CustomThemeEntry[] => {
+    const sanitized = sanitizeCustomThemes(themes);
+    if (sanitized.length === 0) {
+      AppStorage.remove(StorageKeys.CUSTOM_THEMES);
+    } else {
+      AppStorage.setObject(StorageKeys.CUSTOM_THEMES, sanitized);
+    }
+    if (!isRemoteSync) {
+      AppStorage.recordSyncMutation('sharedSettings', {
+        themeSettings: AppStorage.getThemeSettingsSnapshot(),
+      });
+    }
+    notifySettingsListeners(AppStorage.getSettings());
+    return sanitized;
+  },
+
+  getThemeSettingsSnapshot: (): ThemeSettings => {
+    const settings = AppStorage.getSettings();
+    const rawFamily: ResolvedThemeFamily =
+      !settings.themeFamily || settings.themeFamily === 'default'
+        ? 'oled'
+        : settings.themeFamily;
+    const rawPresetId =
+      settings.themePresetId || AppStorage.getString(StorageKeys.THEME_PRESET_ID) || null;
+    const oledMode: ResolvedThemeMode = settings.themeMode === 'light' ? 'light' : 'dark';
+    const modes: Record<ResolvedThemeFamily, ResolvedThemeMode> = {
+      oled: oledMode,
+      pikachu: settings.pikachuMode === 'light' ? 'light' : 'dark',
+      orchid: settings.orchidMode === 'light' ? 'light' : 'dark',
+      rainbow: settings.rainbowMode === 'light' ? 'light' : 'dark',
+      custom: settings.customMode === 'light' ? 'light' : 'dark',
+    };
+    return normalizeThemeSettings({
+      family: rawFamily,
+      mode: modes[rawFamily],
+      presetId: rawPresetId,
+      modes,
+      customPalettes: {
+        dark: AppStorage.getCustomThemePalette('dark'),
+        light: AppStorage.getCustomThemePalette('light'),
+      },
+      customThemes: AppStorage.getCustomThemes(),
+    });
+  },
+
+  applyThemeSettings: (raw: unknown, isRemoteSync = false): ThemeSettings => {
+    const normalized = normalizeThemeSettings(raw);
+    const activePreset =
+      normalized.family !== 'custom' && normalized.presetId
+        ? getCustomThemePresetById(normalized.presetId) ??
+          getUserCustomThemeById(normalized.customThemes, normalized.presetId)
+        : undefined;
+
+    if (normalized.customThemes.length === 0) {
+      AppStorage.remove(StorageKeys.CUSTOM_THEMES);
+    } else {
+      AppStorage.setObject(StorageKeys.CUSTOM_THEMES, normalized.customThemes);
+    }
+
+    AppStorage.setCustomThemePalette(
+      'dark',
+      normalized.customPalettes.dark as Record<string, string>,
+      true
+    );
+    AppStorage.setCustomThemePalette(
+      'light',
+      normalized.customPalettes.light as Record<string, string>,
+      true
+    );
+
+    const current = AppStorage.getSettings();
+    const storedThemeMode: ThemeMode =
+      (activePreset ? normalized.mode : normalized.modes.oled) === 'light' ? 'light' : 'oled';
+    const updated: AppSettings = {
+      ...current,
+      themeFamily: normalized.family === 'oled' ? 'default' : normalized.family,
+      themeMode: storedThemeMode,
+      pikachuMode: normalized.modes.pikachu,
+      orchidMode: normalized.modes.orchid,
+      rainbowMode: normalized.modes.rainbow,
+      customMode: normalized.modes.custom,
+    };
+    if (normalized.presetId) {
+      updated.themePresetId = normalized.presetId;
+      AppStorage.setString(StorageKeys.THEME_PRESET_ID, normalized.presetId);
+    } else {
+      delete updated.themePresetId;
+      AppStorage.remove(StorageKeys.THEME_PRESET_ID);
+    }
+    AppStorage.setString(StorageKeys.THEME_MODE, storedThemeMode);
+    AppStorage.setObject(StorageKeys.APP_SETTINGS, updated);
+    persistThemeSettingsFoucKeys(normalized);
+
+    if (!isRemoteSync) {
+      AppStorage.recordSyncMutation('sharedSettings', {
+        themeSettings: normalized,
+      });
+    }
+    notifySettingsListeners(updated);
+    return normalized;
+  },
+
+  hasNotificationSettings: (): boolean =>
+    storage.contains(StorageKeys.NOTIFICATION_SETTINGS),
+
+  getNotificationSettings: (): NotificationSettings => {
+    const raw = AppStorage.getObject<unknown>(StorageKeys.NOTIFICATION_SETTINGS);
+    return normalizeNotificationSettings(raw);
+  },
+
+  saveNotificationSettings: (
+    input: Partial<NotificationSettings> | NotificationSettings,
+    isRemoteSync = false
+  ): NotificationSettings => {
+    const current = storage.contains(StorageKeys.NOTIFICATION_SETTINGS)
+      ? AppStorage.getNotificationSettings()
+      : undefined;
+    const merged = current ? { ...current, ...input } : input;
+    const normalized = normalizeNotificationSettings(merged);
+    AppStorage.setObject(StorageKeys.NOTIFICATION_SETTINGS, normalized);
+    if (!isRemoteSync) {
+      AppStorage.recordSyncMutation('sharedSettings', {
+        notificationSettings: normalized,
+      });
+    }
+    notifySettingsListeners(AppStorage.getSettings());
+    return normalized;
+  },
+
+  clearNotificationSettings: (): void => {
+    AppStorage.remove(StorageKeys.NOTIFICATION_SETTINGS);
+    notifySettingsListeners(AppStorage.getSettings());
   },
 
   getHistoryRetentionDays: (): HistoryRetentionDays => {

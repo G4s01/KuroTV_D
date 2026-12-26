@@ -821,4 +821,33 @@ describe('Phase 6: Offline Download Manager FIFO & Scaricati UI', () => {
     expect(resolveSpy).toHaveBeenCalledTimes(1);
     expect(DownloadService.getEpisodeDownloadStatus('frieren', 2)).toBe('queued');
   });
+
+  it('records sync mutation on local confirmSingleEpisodeDownload toggle and isolates remote apply from local dir/wifiOnly', async () => {
+    await DownloadService.setCustomDirectoryPath('/mnt/my-anime');
+    DownloadService.setWifiOnly(true);
+    desktopStorageAdapter.remove('sync.pending_mutations');
+
+    DownloadService.setConfirmSingleEpisodeDownload(true);
+    expect(DownloadService.getSettings().confirmSingleEpisodeDownload).toBe(true);
+    expect(
+      JSON.parse(desktopStorageAdapter.getString('sync.pending_mutations') || '{}')
+        .sharedSettings
+    ).toEqual({ confirmSingleEpisodeDownload: true });
+
+    DownloadService.setConfirmSingleEpisodeDownload(false);
+    expect(
+      JSON.parse(desktopStorageAdapter.getString('sync.pending_mutations') || '{}')
+        .sharedSettings
+    ).toEqual({ confirmSingleEpisodeDownload: false });
+
+    // Clear pending mutations, then apply remote update -> must NOT record mutation or touch dir/wifiOnly
+    desktopStorageAdapter.remove('sync.pending_mutations');
+    DownloadService.applyRemoteSettings({ confirmSingleEpisodeDownload: true });
+    expect(DownloadService.getSettings()).toMatchObject({
+      customDirectoryUri: '/mnt/my-anime',
+      wifiOnly: true,
+      confirmSingleEpisodeDownload: true,
+    });
+    expect(desktopStorageAdapter.getString('sync.pending_mutations')).toBeUndefined();
+  });
 });

@@ -1,14 +1,122 @@
 import {
+  APP_THEME_FAMILIES,
+  normalizeConfirmSingleEpisodeDownload,
   normalizeMalSettings,
+  normalizeNotificationSettings,
+  normalizeThemeSettings,
+  sanitizeCustomThemeColors,
+  sanitizeCustomThemes,
   type AnimeItem,
+  type AppThemeFamily,
+  type AppThemeMode,
   type ContinueWatchingItem,
   type LocalStorageState,
   type MergeResult,
+  type NotificationSettings,
   type RemotePullResponse,
   type SearchHistoryItem,
+  type ThemeSettings,
   type WatchHistoryItem,
   type WatchProgressItem,
 } from './types';
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+export function mergeThemeSettings(localRaw: unknown, remoteRaw: unknown): ThemeSettings {
+  const hasLocal = isPlainObject(localRaw);
+  const hasRemote = isPlainObject(remoteRaw);
+  if (!hasLocal && hasRemote) {
+    return normalizeThemeSettings(remoteRaw);
+  }
+  const localNorm = normalizeThemeSettings(localRaw);
+  if (!hasRemote) {
+    return localNorm;
+  }
+
+  const remoteObj = remoteRaw as Record<string, unknown>;
+  const hasFamily = 'family' in remoteObj && remoteObj.family !== undefined;
+  const hasPresetId = 'presetId' in remoteObj && remoteObj.presetId !== undefined;
+  const hasMode = 'mode' in remoteObj && remoteObj.mode !== undefined;
+
+  const mergedModes: Record<AppThemeFamily, AppThemeMode> = { ...localNorm.modes };
+  if (isPlainObject(remoteObj.modes)) {
+    for (const key of APP_THEME_FAMILIES) {
+      const val = remoteObj.modes[key];
+      if (val === 'dark' || val === 'light') {
+        mergedModes[key] = val;
+      } else if (
+        key === 'oled' &&
+        (remoteObj.modes.default === 'dark' || remoteObj.modes.default === 'light')
+      ) {
+        mergedModes.oled = remoteObj.modes.default;
+      }
+    }
+  }
+
+  const mergedPalettes = {
+    dark: { ...localNorm.customPalettes.dark },
+    light: { ...localNorm.customPalettes.light },
+  };
+  if (isPlainObject(remoteObj.customPalettes)) {
+    if ('dark' in remoteObj.customPalettes && remoteObj.customPalettes.dark !== undefined) {
+      mergedPalettes.dark = sanitizeCustomThemeColors(remoteObj.customPalettes.dark);
+    }
+    if ('light' in remoteObj.customPalettes && remoteObj.customPalettes.light !== undefined) {
+      mergedPalettes.light = sanitizeCustomThemeColors(remoteObj.customPalettes.light);
+    }
+  }
+
+  const mergedCustomThemes =
+    'customThemes' in remoteObj && remoteObj.customThemes !== undefined
+      ? sanitizeCustomThemes(remoteObj.customThemes)
+      : localNorm.customThemes;
+
+  return normalizeThemeSettings({
+    family: hasFamily ? remoteObj.family : localNorm.family,
+    mode: hasMode ? remoteObj.mode : localNorm.mode,
+    presetId: hasPresetId
+      ? remoteObj.presetId
+      : hasFamily && remoteObj.family === 'custom'
+        ? null
+        : localNorm.presetId,
+    modes: mergedModes,
+    customPalettes: mergedPalettes,
+    customThemes: mergedCustomThemes,
+  });
+}
+
+export function mergeNotificationSettings(
+  localRaw: unknown,
+  remoteRaw: unknown
+): NotificationSettings {
+  const hasLocal = isPlainObject(localRaw);
+  const hasRemote = isPlainObject(remoteRaw);
+  if (!hasLocal && hasRemote) {
+    return normalizeNotificationSettings(remoteRaw);
+  }
+  const localNorm = normalizeNotificationSettings(localRaw);
+  if (!hasRemote) {
+    return localNorm;
+  }
+
+  const remoteObj = remoteRaw as Record<string, unknown>;
+  const combined: Record<string, unknown> = { ...localNorm };
+  for (const key of [
+    'enabled',
+    'episodesEnabled',
+    'includeFavorites',
+    'episodeCheckIntervalMinutes',
+    'updatesEnabled',
+    'updateCheckIntervalMinutes',
+  ] as const) {
+    if (key in remoteObj && remoteObj[key] !== undefined) {
+      combined[key] = remoteObj[key];
+    }
+  }
+  return normalizeNotificationSettings(combined);
+}
 
 /**
  * Pure deterministic state merge between local storage and KuroTV_S pull deltas.
@@ -235,17 +343,18 @@ export function mergeLocalAndRemote(
     }
   }
 
-  // 5. Shared Settings
-  const pendingShared =
-    localPendingMutations?.sharedSettings &&
-    typeof localPendingMutations.sharedSettings === 'object' &&
-    !Array.isArray(localPendingMutations.sharedSettings)
-      ? (localPendingMutations.sharedSettings as Record<string, unknown>)
-      : {};
+  // 5. Shared Settings (order: local -> remote -> localPendingMutations)
+  const localShared = isPlainObject(local.sharedSettings) ? local.sharedSettings : undefined;
+  const remoteShared = isPlainObject(remote.deltas?.sharedSettings)
+    ? remote.deltas.sharedSettings
+    : undefined;
+  const pendingShared = isPlainObject(localPendingMutations?.sharedSettings)
+    ? localPendingMutations.sharedSettings
+    : {};
 
   const sharedSettings: Record<string, unknown> = {
-    ...local.sharedSettings,
-    ...(remote.deltas?.sharedSettings || {}),
+    ...(localShared || {}),
+    ...(remoteShared || {}),
     ...pendingShared,
   };
 
@@ -255,6 +364,67 @@ export function mergeLocalAndRemote(
     sharedSettings.malSettings !== null
   ) {
     sharedSettings.malSettings = normalizeMalSettings(sharedSettings.malSettings);
+  }
+
+  // themeSettings: merge local -> remote -> pending (never fabricate on legacy payloads)
+  if (
+    isPlainObject(localShared?.themeSettings) ||
+    isPlainObject(remoteShared?.themeSettings) ||
+    isPlainObject(pendingShared.themeSettings)
+  ) {
+    let mergedTheme: unknown = isPlainObject(localShared?.themeSettings)
+      ? localShared.themeSettings
+      : undefined;
+    if (isPlainObject(remoteShared?.themeSettings)) {
+      mergedTheme = isPlainObject(mergedTheme)
+        ? mergeThemeSettings(mergedTheme, remoteShared.themeSettings)
+        : normalizeThemeSettings(remoteShared.themeSettings);
+    }
+    if (isPlainObject(pendingShared.themeSettings)) {
+      mergedTheme = isPlainObject(mergedTheme)
+        ? mergeThemeSettings(mergedTheme, pendingShared.themeSettings)
+        : normalizeThemeSettings(pendingShared.themeSettings);
+    }
+    sharedSettings.themeSettings = normalizeThemeSettings(mergedTheme);
+  } else if ('themeSettings' in sharedSettings && !isPlainObject(sharedSettings.themeSettings)) {
+    delete sharedSettings.themeSettings;
+  }
+
+  // notificationSettings: merge local -> remote -> pending (preserving `false`)
+  if (
+    isPlainObject(localShared?.notificationSettings) ||
+    isPlainObject(remoteShared?.notificationSettings) ||
+    isPlainObject(pendingShared.notificationSettings)
+  ) {
+    let mergedNotif: unknown = isPlainObject(localShared?.notificationSettings)
+      ? localShared.notificationSettings
+      : undefined;
+    if (isPlainObject(remoteShared?.notificationSettings)) {
+      mergedNotif = isPlainObject(mergedNotif)
+        ? mergeNotificationSettings(mergedNotif, remoteShared.notificationSettings)
+        : normalizeNotificationSettings(remoteShared.notificationSettings);
+    }
+    if (isPlainObject(pendingShared.notificationSettings)) {
+      mergedNotif = isPlainObject(mergedNotif)
+        ? mergeNotificationSettings(mergedNotif, pendingShared.notificationSettings)
+        : normalizeNotificationSettings(pendingShared.notificationSettings);
+    }
+    sharedSettings.notificationSettings = normalizeNotificationSettings(mergedNotif);
+  } else if (
+    'notificationSettings' in sharedSettings &&
+    !isPlainObject(sharedSettings.notificationSettings)
+  ) {
+    delete sharedSettings.notificationSettings;
+  }
+
+  // confirmSingleEpisodeDownload: normalize preserving `false` (never fabricate when absent)
+  if (
+    'confirmSingleEpisodeDownload' in sharedSettings &&
+    sharedSettings.confirmSingleEpisodeDownload !== undefined
+  ) {
+    sharedSettings.confirmSingleEpisodeDownload = normalizeConfirmSingleEpisodeDownload(
+      sharedSettings.confirmSingleEpisodeDownload
+    );
   }
 
   // 6. Search History

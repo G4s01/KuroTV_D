@@ -3,6 +3,7 @@ export * from './AuthorizeTvModal';
 export * from './DownloadSettingsCard';
 export * from './DownloadsSettingsView';
 export * from './HistorySettingsView';
+export * from './NotificationSyncSettingsCard';
 export * from './PlaybackSettingsView';
 export * from './PlayerPreferenceSliders';
 export * from './ProfileColorPicker';
