@@ -1,26 +1,9 @@
-import { getContrastTextColor, mixRgb, parseColorToRgba, rgbToHex } from './colorUtils';
 import {
+  DEFAULT_DARK_COLORS,
   DEFAULT_LIGHT_COLORS,
   DEFAULT_OLED_COLORS,
-  ORCHID_DARK_COLORS,
-  ORCHID_LIGHT_COLORS,
-  PIKACHU_DARK_COLORS,
-  PIKACHU_LIGHT_COLORS,
-  RAINBOW_DARK_COLORS,
-  RAINBOW_LIGHT_COLORS,
-  THEME_PALETTES,
-  sanitizeCustomThemeColors,
-  type ThemeColors,
-  type ThemeFamily,
-  type ThemeMode,
-  type ThemePaletteMeta,
-} from './customPresets';
-
-export {
-  DEFAULT_LIGHT_COLORS,
-  DEFAULT_LIGHT_COLORS as DEFAULT_OLED_LIGHT_COLORS,
-  DEFAULT_OLED_COLORS,
-  DEFAULT_OLED_COLORS as DEFAULT_OLED_DARK_COLORS,
+  DEFAULT_OLED_DARK_COLORS,
+  DEFAULT_OLED_LIGHT_COLORS,
   ORCHID_DARK_COLORS,
   ORCHID_LIGHT_COLORS,
   PIKACHU_DARK_COLORS,
@@ -29,6 +12,34 @@ export {
   RAINBOW_LIGHT_COLORS,
   THEME_PALETTES,
   getContrastTextColor,
+  mixRgb,
+  normalizeHexColor,
+  parseColorToRgba,
+  resolveTheme,
+  rgbToHex,
+  sanitizeCustomThemeColors,
+  type ThemeColors,
+  type ThemeFamily,
+  type ThemeMode,
+  type ThemePaletteMeta,
+} from '@kurotv/common/themes';
+
+export {
+  DEFAULT_DARK_COLORS,
+  DEFAULT_LIGHT_COLORS,
+  DEFAULT_OLED_COLORS,
+  DEFAULT_OLED_DARK_COLORS,
+  DEFAULT_OLED_LIGHT_COLORS,
+  ORCHID_DARK_COLORS,
+  ORCHID_LIGHT_COLORS,
+  PIKACHU_DARK_COLORS,
+  PIKACHU_LIGHT_COLORS,
+  RAINBOW_DARK_COLORS,
+  RAINBOW_LIGHT_COLORS,
+  THEME_PALETTES,
+  getContrastTextColor,
+  normalizeHexColor,
+  resolveTheme,
   sanitizeCustomThemeColors,
   type ThemeColors,
   type ThemeFamily,
@@ -40,73 +51,6 @@ export interface AppTheme {
   family: ThemeFamily;
   mode: ThemeMode;
   colors: ThemeColors;
-}
-
-export function normalizeHexColor(input?: string | null, fallback = '#3B82F6'): string {
-  if (!input || typeof input !== 'string') return fallback;
-  const trimmed = input.trim();
-  if (/^#[0-9A-Fa-f]{6}$/.test(trimmed)) return trimmed.toUpperCase();
-  if (/^[0-9A-Fa-f]{6}$/.test(trimmed)) return `#${trimmed.toUpperCase()}`;
-  return fallback;
-}
-
-export function resolveTheme(
-  family: ThemeFamily,
-  mode: ThemeMode,
-  customOverridesOrPrimary: string | Partial<ThemeColors> = '#3B82F6'
-): AppTheme {
-  const base = mode === 'light' ? DEFAULT_LIGHT_COLORS : DEFAULT_OLED_COLORS;
-
-  let override: Partial<ThemeColors> = {};
-  switch (family) {
-    case 'pikachu':
-      override = mode === 'light' ? PIKACHU_LIGHT_COLORS : PIKACHU_DARK_COLORS;
-      break;
-    case 'orchid':
-      override = mode === 'light' ? ORCHID_LIGHT_COLORS : ORCHID_DARK_COLORS;
-      break;
-    case 'rainbow':
-      override = mode === 'light' ? RAINBOW_LIGHT_COLORS : RAINBOW_DARK_COLORS;
-      break;
-    case 'custom': {
-      const defaultCustomPrimary = mode === 'light' ? '#2563EB' : '#3B82F6';
-      if (typeof customOverridesOrPrimary === 'string') {
-        const hex = normalizeHexColor(customOverridesOrPrimary, defaultCustomPrimary);
-        override = {
-          primary: hex,
-          primaryHover: hex,
-          accent: hex,
-          focusRing: hex,
-          borderActive: hex,
-        };
-      } else {
-        const sanitized = sanitizeCustomThemeColors(customOverridesOrPrimary);
-        const effectivePrimary = sanitized.primary ?? defaultCustomPrimary;
-        override = {
-          primary: effectivePrimary,
-          primaryHover: sanitized.primaryHover ?? effectivePrimary,
-          accent: sanitized.accent ?? effectivePrimary,
-          focusRing: sanitized.focusRing ?? effectivePrimary,
-          borderActive: sanitized.borderActive ?? effectivePrimary,
-          ...sanitized,
-        };
-      }
-      break;
-    }
-    case 'oled':
-    default:
-      override = {};
-      break;
-  }
-
-  return {
-    family,
-    mode,
-    colors: {
-      ...base,
-      ...override,
-    },
-  };
 }
 
 export function syncThemeCssVariables(theme: AppTheme): void {

@@ -19,5 +19,14 @@
       "@/*": ["./src/*"]
     }
   },
-  "include": ["src", "tests", "vite.config.ts", "vitest.config.ts"]
+  "include": ["src", "tests", "vite.config.ts", "vitest.config.ts"],
+  "exclude": [
+    "node_modules",
+    "dist",
+    "KuroTV_C_ref",
+    "_KuroTV_C_ref",
+    "_KuroTV_M_ref",
+    "_KuroTV_S_ref",
+    "*_ref"
+  ]
 }

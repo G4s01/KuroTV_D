@@ -24,7 +24,13 @@ export default defineConfig({
         }
       : undefined,
     watch: {
-      ignored: ['**/src-tauri/**', '**/_KuroTV_M_ref/**', '**/_KuroTV_S_ref/**'],
+      ignored: [
+        '**/src-tauri/**',
+        '**/_KuroTV_M_ref/**',
+        '**/_KuroTV_S_ref/**',
+        '**/_KuroTV_C_ref/**',
+        '**/KuroTV_C_ref/**',
+      ],
     },
   },
   build: {

@@ -15,6 +15,13 @@ export default defineConfig({
     maxWorkers: 2,
     setupFiles: ['./tests/setup.ts'],
     include: ['tests/**/*.test.{ts,tsx}'],
-    exclude: ['_KuroTV_M_ref/**', '_KuroTV_S_ref/**', 'node_modules/**', 'dist/**'],
+    exclude: [
+      '_KuroTV_M_ref/**',
+      '_KuroTV_S_ref/**',
+      '_KuroTV_C_ref/**',
+      'KuroTV_C_ref/**',
+      'node_modules/**',
+      'dist/**',
+    ],
   },
 });

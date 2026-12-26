@@ -10,9 +10,13 @@ import {
 } from '@/theme/customPresets';
 import { persistThemeSettingsFoucKeys } from '@/theme/fouc';
 import {
+  DEFAULT_PLAYER_TAP_DELAY_MS,
+  PLAYER_TAP_DELAY_VALUES,
   normalizeNotificationSettings,
+  normalizePlayerTapDelayMs,
   type NotificationSettings,
-} from '@/services/sync/types';
+  type PlayerTapDelayMs,
+} from '@kurotv/common/sync';
 import type { AnimeItem } from '@/types/anime';
 import type { AniSkipMode, AniSkipSettings } from '@/types/aniskip';
 import { DEFAULT_ANISKIP_SETTINGS } from '@/types/aniskip';
@@ -90,20 +94,14 @@ export type EndingThreshold = 90 | 60 | 30 | 0;
 export type PreferredQuality = 'auto' | '1080p' | '720p' | '480p' | '360p';
 export type HistoryRetentionDays = -1 | 0 | 30 | 60 | 90 | 180;
 export type SearchMode = 'auto' | 'manual';
-export type PlayerTapDelayMs = 0 | 100 | 150 | 200 | 250;
 export type ExternalPlayerChoice = 'auto' | 'mpv' | 'vlc';
 
-export const PLAYER_TAP_DELAY_VALUES: readonly PlayerTapDelayMs[] = [0, 100, 150, 200, 250];
-export const DEFAULT_PLAYER_TAP_DELAY_MS: PlayerTapDelayMs = 200;
-
-export function normalizePlayerTapDelayMs(value: unknown): PlayerTapDelayMs {
-  if (typeof value === 'number' && Number.isFinite(value)) {
-    for (const candidate of PLAYER_TAP_DELAY_VALUES) {
-      if (candidate === value) return candidate;
-    }
-  }
-  return DEFAULT_PLAYER_TAP_DELAY_MS;
-}
+export {
+  DEFAULT_PLAYER_TAP_DELAY_MS,
+  PLAYER_TAP_DELAY_VALUES,
+  normalizePlayerTapDelayMs,
+  type PlayerTapDelayMs,
+};
 
 export interface AppSettings {
   themeMode: ThemeMode;

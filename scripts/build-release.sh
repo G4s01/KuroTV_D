@@ -89,9 +89,151 @@ update_cargo_version() {
   ' "${cargo_toml}" "${new_ver}"
 }
 
+read_common_lock_state() {
+  node -e '
+    const fs = require("fs");
+    const lockPath = process.argv[1];
+    const themesDist = process.argv[2];
+    const syncDist = process.argv[3];
+    let resolved = "";
+    let sha = "";
+    if (fs.existsSync(lockPath)) {
+      try {
+        const lock = JSON.parse(fs.readFileSync(lockPath, "utf8"));
+        const entry = lock?.packages?.["node_modules/@kurotv/common"];
+        resolved = typeof entry?.resolved === "string" ? entry.resolved : "";
+        const m = resolved.match(/^git\+https:\/\/[^#]+#([0-9a-f]{40})$/i);
+        if (m) sha = m[1].toLowerCase();
+      } catch {}
+    }
+    const distOk = fs.existsSync(themesDist) && fs.existsSync(syncDist) ? "1" : "0";
+    process.stdout.write(`${resolved}\t${sha}\t${distOk}`);
+  ' "${ROOT_DIR}/package-lock.json" \
+    "${ROOT_DIR}/node_modules/@kurotv/common/dist/themes/index.js" \
+    "${ROOT_DIR}/node_modules/@kurotv/common/dist/sync/index.js"
+}
+
+restore_common_symbolic_spec() {
+  local spec="$1"
+  node -e '
+    const fs = require("fs");
+    const [pkgPath, lockPath, spec] = process.argv.slice(1);
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
+    pkg.dependencies = pkg.dependencies || {};
+    pkg.dependencies["@kurotv/common"] = spec;
+    fs.writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + "\n");
+    if (fs.existsSync(lockPath)) {
+      const lock = JSON.parse(fs.readFileSync(lockPath, "utf8"));
+      if (lock.packages && lock.packages[""]) {
+        lock.packages[""].dependencies = lock.packages[""].dependencies || {};
+        lock.packages[""].dependencies["@kurotv/common"] = spec;
+        fs.writeFileSync(lockPath, JSON.stringify(lock, null, 2) + "\n");
+      }
+    }
+  ' "${ROOT_DIR}/package.json" "${ROOT_DIR}/package-lock.json" "${spec}"
+}
+
+detect_npm_allow_git_args() {
+  local help_out=""
+  help_out="$(npm install --help 2>&1 || true)"
+  if [[ "${help_out}" == *"--allow-git"* ]]; then
+    echo "--allow-git=root"
+  fi
+}
+
+sync_kurotv_common() {
+  local repo_url="$1"
+  local branch="$2"
+  local spec="$3"
+  local ref="refs/heads/${branch}"
+
+  if [[ "${spec}" == git+ssh://* ]]; then
+    err "KUROTV_COMMON_SPEC non può usare git+ssh:// (${spec}). Usa git+https://."
+    exit 1
+  fi
+
+  log "Controllo remoto ${BOLD}${repo_url}#${branch}${NC}..."
+  local ls_remote_out=""
+  if ! ls_remote_out="$(git ls-remote "${repo_url}" "${ref}" 2>&1)"; then
+    err "Impossibile interrogare ${repo_url} (${ref})."
+    err "Dettaglio: ${ls_remote_out}"
+    err "Verifica la connessione o riesegui con ${BOLD}--skip-common-update${NC}."
+    exit 1
+  fi
+
+  local remote_sha=""
+  remote_sha="$(printf '%s\n' "${ls_remote_out}" | awk -v target="${ref}" '$2 == target { print $1; exit }')"
+  if [[ ! "${remote_sha}" =~ ^[0-9a-f]{40}$ ]]; then
+    err "SHA remoto non valido o branch '${branch}' non trovato su ${repo_url} (ottenuto: '${remote_sha:-vuoto}')."
+    err "Riesegui con ${BOLD}--skip-common-update${NC} se intendi saltare il sync."
+    exit 1
+  fi
+
+  local lock_resolved=""
+  local lock_sha=""
+  local dist_ok="0"
+  IFS=$'\t' read -r lock_resolved lock_sha dist_ok <<< "$(read_common_lock_state)"
+
+  local has_https_match=0
+  if [[ "${lock_resolved}" == git+https://* ]] && [ "${lock_sha}" = "${remote_sha}" ]; then
+    has_https_match=1
+  fi
+
+  if [ "${has_https_match}" -eq 1 ] && [ "${dist_ok}" = "1" ]; then
+    ok "@kurotv/common già allineato a ${BOLD}${remote_sha:0:12}${NC} (git+https://, dist/ presente)."
+    return 0
+  fi
+
+  local allow_git_flag=""
+  allow_git_flag="$(detect_npm_allow_git_args || true)"
+  local npm_install_args=(--no-audit --no-fund)
+  if [ -n "${allow_git_flag}" ]; then
+    npm_install_args=("${allow_git_flag}" "${npm_install_args[@]}")
+  fi
+
+  log "Aggiornamento @kurotv/common (${lock_sha:-assente} → ${remote_sha:0:12})..."
+  npm install "${npm_install_args[@]}" "${spec}"
+
+  local post_resolved=""
+  local post_sha=""
+  local post_dist_ok="0"
+  IFS=$'\t' read -r post_resolved post_sha post_dist_ok <<< "$(read_common_lock_state)"
+
+  if [ "${post_sha}" != "${remote_sha}" ] || [[ "${post_resolved}" != git+https://* ]] || [ "${post_dist_ok}" != "1" ]; then
+    warn "Cache npm ha restituito SHA '${post_sha:-vuoto}' (atteso '${remote_sha:0:12}'); forzo installazione su SHA esatto..."
+    npm install "${npm_install_args[@]}" "git+${repo_url}#${remote_sha}"
+    restore_common_symbolic_spec "${spec}"
+    IFS=$'\t' read -r post_resolved post_sha post_dist_ok <<< "$(read_common_lock_state)"
+  fi
+
+  if [[ "${post_resolved}" != git+https://* ]] || [[ "${post_resolved}" == git+ssh://* ]]; then
+    err "Verifica post-install fallita: resolved '${post_resolved:-vuoto}' non usa git+https://."
+    exit 1
+  fi
+
+  if [ "${post_sha}" != "${remote_sha}" ]; then
+    err "Verifica post-install fallita: SHA lockfile '${post_sha:-vuoto}' != SHA remoto '${remote_sha}'."
+    exit 1
+  fi
+
+  if [ "${post_dist_ok}" != "1" ]; then
+    err "Verifica post-install fallita: mancano node_modules/@kurotv/common/dist/{themes,sync}/index.js."
+    exit 1
+  fi
+
+  ok "@kurotv/common aggiornato e verificato su ${BOLD}${remote_sha:0:12}${NC}."
+
+  if [ "${lock_sha}" != "${remote_sha}" ]; then
+    log "Esecuzione fail-fast gate post-update (typecheck + test + build)..."
+    npm run typecheck && npm test && npm run build
+    ok "Fail-fast gate post-update @kurotv/common superato."
+  fi
+}
+
 main() {
   SKIP_BUILD=0
   SKIP_CHECKS=0
+  SKIP_COMMON_UPDATE=0
   LINUX_ONLY=0
   WINDOWS_ONLY=0
   CI_MODE=0
@@ -106,6 +248,10 @@ main() {
         ;;
       --skip-checks)
         SKIP_CHECKS=1
+        shift
+        ;;
+      --skip-common-update)
+        SKIP_COMMON_UPDATE=1
         shift
         ;;
       --linux-only)
@@ -144,9 +290,15 @@ main() {
         echo "  --windows-only        Compila/raccoglie solo artefatti Windows"
         echo "  --skip-build          Salta la compilazione Tauri e usa gli artefatti esistenti in target/release/bundle o release-artifacts/"
         echo "  --skip-checks         Salta typecheck, test e cargo check pre-build"
+        echo "  --skip-common-update  Salta la sincronizzazione automatica di @kurotv/common (KuroTV_C#main)"
         echo "  --ci                  Modalità CI: bump, changelog, tag & push per delegare la build a GitHub Actions"
         echo "  -y, --yes             Accetta automaticamente i prompt di pubblicazione"
         echo "  -h, --help            Mostra questa guida ed esce"
+        echo ""
+        echo "Variabili env opzionali per @kurotv/common:"
+        echo "  KUROTV_COMMON_REPO_URL  URL Git HTTPS (default: https://github.com/G4s01/KuroTV_C.git)"
+        echo "  KUROTV_COMMON_BRANCH    Branch target (default: main)"
+        echo "  KUROTV_COMMON_SPEC      Spec simbolico npm (default: git+\${REPO_URL}#\${BRANCH})"
         echo ""
         echo "Artefatti precompilati opzionali (es. da runner Windows):"
         echo "  Posiziona eventuali installer/updater Windows in release-artifacts/windows/"
@@ -273,6 +425,10 @@ main() {
   log "Bucket R2:  ${BOLD}${R2_PRIVATE_BUCKET_NAME}${NC}"
   log "Worker URL: ${BOLD}${OTA_WORKER_URL}${NC}"
 
+  KUROTV_COMMON_REPO_URL="${KUROTV_COMMON_REPO_URL:-https://github.com/G4s01/KuroTV_C.git}"
+  KUROTV_COMMON_BRANCH="${KUROTV_COMMON_BRANCH:-main}"
+  KUROTV_COMMON_SPEC="${KUROTV_COMMON_SPEC:-git+${KUROTV_COMMON_REPO_URL}#${KUROTV_COMMON_BRANCH}}"
+
   # Ensure Desktop Vite builds embed the OTA token matching kuro-tv Worker resolution order:
   # KURO-TV_SECRET_TOKEN -> KURO_TV_SECRET_TOKEN -> OTA_SECRET_TOKEN
   RESOLVED_OTA_TOKEN="${VITE_OTA_TOKEN:-${VITE_KURO_TV_SECRET_TOKEN:-}}"
@@ -287,7 +443,18 @@ main() {
     warn "Nessun token OTA rilevato (VITE_OTA_TOKEN / VITE_KURO_TV_SECRET_TOKEN / KURO-TV_SECRET_TOKEN / KURO_TV_SECRET_TOKEN / OTA_SECRET_TOKEN): il client potrebbe ricevere 401 dal Worker kuro-tv."
   fi
 
-  # ── 3. Versioning SemVer ───────────────────────────────────────────────────
+  # ── 3. Aggiornamento @kurotv/common (KuroTV_C) ─────────────────────────────
+  step "Sincronizzazione @kurotv/common"
+
+  if [ "${SKIP_COMMON_UPDATE}" -eq 1 ]; then
+    warn "Aggiornamento @kurotv/common saltato (--skip-common-update)."
+  elif [ "${SKIP_BUILD}" -eq 1 ] && [ "${CI_MODE}" -eq 0 ]; then
+    log "Aggiornamento @kurotv/common saltato (--skip-build riutilizza artefatti esistenti)."
+  else
+    sync_kurotv_common "${KUROTV_COMMON_REPO_URL}" "${KUROTV_COMMON_BRANCH}" "${KUROTV_COMMON_SPEC}"
+  fi
+
+  # ── 4. Versioning SemVer ───────────────────────────────────────────────────
   step "Versioning"
 
   CURRENT_VERSION=$(node -p '

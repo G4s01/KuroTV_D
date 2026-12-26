@@ -5,6 +5,14 @@ Tutte le modifiche degne di nota a questo progetto saranno documentate in questo
 Il formato è basato su [Keep a Changelog](https://keepachangelog.com/it/1.0.0/)
 e questo progetto aderisce al [Semantic Versioning](https://semver.org/lang/it/).
 
+## [1.0.6] - 2026-12-26
+
+Common Code
+
+## [1.0.5] - 2026-12-26
+
+Common Code
+
 ## [1.0.4] - 2026-12-26
 
 Themes++
